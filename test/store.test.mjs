@@ -92,3 +92,19 @@ test('a lasting refresh failure drops the cached list and tells the panel why', 
   assert.deepEqual(posts.at(-1), ['issues.failed', { key: listKey(params), message: 'needs a key', kind: 'unsupported' }])
   assert.equal(storage.values['cache:' + listKey(params)], undefined)
 })
+
+test('a list that was being read when something changed is read again', async () => {
+  const answers = []
+  const fresh = []
+  const store = createIssueStore({ storage: fakeStorage(), onFresh: (_, entry) => fresh.push(entry.issues[0].key), fetchList: () => new Promise((done) => answers.push((key) => done({ issues: [issue({ key })] }))) })
+  const before = store.refresh(params)
+  store.invalidate()
+  const after = store.refresh(params)
+  assert.equal(answers.length, 2)
+  answers[1]('ENG-2')
+  await after
+  answers[0]('ENG-1')
+  await before
+  assert.equal((await store.cached(params)).issues[0].key, 'ENG-2')
+  assert.deepEqual(fresh, ['ENG-2'])
+})

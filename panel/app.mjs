@@ -2,8 +2,7 @@
 // header. The parts talk only to the plugin's own worker. Everything from Linear is untrusted text
 // and reaches the page through textContent. Glyph SVG strings come from glyphs.mjs, built from
 // numbers and checked colours only.
-import { h } from './dom.mjs'
-import { ago } from './format.mjs'
+import { drawFooter } from './footer.mjs'
 import { ICONS, setLightTheme } from './glyphs.mjs'
 import { createIssueList } from './issue-list.mjs'
 import { createIssuePage } from './issue-page.mjs'
@@ -45,21 +44,10 @@ async function openIssue(issue) {
 // ---------- header and footer ----------
 function drawFrame() {
   $('refresh').classList.toggle('spin', list.status().refreshing)
-  drawFooter()
+  drawFoot()
 }
 
-function drawFooter() {
-  const { loading, refreshing, at, partial, errors: listErrors } = list.status()
-  const errors = [...connection().errors.map((e) => e.message), ...listErrors]
-  const warn = errors.length > 0 || partial
-  let text
-  if (route === 'settings') text = 'Connection and API keys'
-  else if (loading) text = 'Loading from Linear…'
-  else if (at) text = `${refreshing ? 'Refreshing · ' : ''}Updated ${ago(new Date(at).toISOString())}`
-  else text = refreshing ? 'Refreshing…' : ''
-  if (warn) text += errors.length ? ` · ${errors[0]}` : ' · Some issues not shown'
-  $('footer').replaceChildren(h('i', { class: `dot${warn ? ' warn' : ''}` }), h('span', { text, title: errors.join('\n') }), h('span', { class: 'keys', text: route === 'list' ? 'j/k ↵ / r' : 'esc' }))
-}
+const drawFoot = () => drawFooter($('footer'), list.status(), { say: route === 'settings' ? 'Connection and API keys' : null, keys: route === 'list' ? 'j/k ↵ / r' : 'esc' })
 
 // ---------- keyboard ----------
 document.addEventListener('keydown', (e) => {
@@ -77,7 +65,7 @@ document.addEventListener('keydown', (e) => {
 $('refresh').addEventListener('click', () => (route === 'issue' ? issuePage.refresh() : list.refresh()))
 $('gear').addEventListener('click', () => go(route === 'settings' ? 'list' : 'settings'))
 // The relative times in the footer.
-setInterval(() => route === 'list' && drawFooter(), 30_000)
+setInterval(() => route === 'list' && drawFoot(), 30_000)
 
 const applyTheme = () => setLightTheme(document.documentElement.classList.contains('light'))
 orca.on?.('theme', () => {

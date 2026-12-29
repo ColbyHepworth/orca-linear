@@ -144,16 +144,15 @@ export function matchesText(issue, text) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
-// What the status bar item says for my issues; null hides it.
+// What the status bar item says for my issues.
 export function statusBarView(issues) {
   const inProgress = issues.filter((i) => i.state?.type === 'started').length
   const urgent = issues.filter((i) => isOpen(i) && i.priority === 1).length
-  if (!inProgress && !urgent) return null
   const parts = []
   if (inProgress) parts.push(`${inProgress} in progress`)
   if (urgent) parts.push(`${urgent} urgent`)
   return {
-    text: parts.join(' · '),
+    text: parts.join(' · ') || 'Linear',
     icon: 'activity',
     tone: urgent ? 'warning' : 'neutral',
     tooltip: `Linear: ${plural(inProgress, 'issue')} in progress, ${plural(urgent, 'urgent issue')} open`

@@ -86,6 +86,11 @@ export function createBackendSelector({ cli, api, keys, settings }) {
     },
 
     issue: async (ws, key) => (await route(ws)).issue(ws, key),
+    // What blocks my issues: all of a workspace at once, or null where only one at a time can be read.
+    waitsAtOnce: async (ws) => (await route(ws)).waits?.(ws) ?? null,
+    waitsOf: async (ws, key) => (await route(ws)).waitsOf(ws, key),
+    topLevel: async (ws) => (await route(ws)).topLevel(ws),
+    typeOf: async (ws, key) => (await route(ws)).typeOf(ws, key),
     teamMeta: async (ws, teamKey) => (await route(ws)).teamMeta(ws, teamKey),
     update: async (ws, key, change) => (await route(ws)).update(ws, key, change),
     comment: async (ws, key, body) => (await route(ws)).comment(ws, key, body),

@@ -3,7 +3,11 @@
 // screenshot never shows anyone's real issues. Writes change this in-memory data only.
 //
 // .scratch/fixtures.json: { "route": { "view"?, "issue"?: "ENG-142", "settings"?: true, "text"? },
-//                           "focusBranch"?: "pat/eng-142-…", "noKeys"?: true }
+//                           "focusBranch"?: "pat/eng-142-…", "noKeys"?: true,
+//                           "waiting"?: true: more issues, what each one waits for, and a workspace
+//                           for each state that is hard to come by }
+
+import { isOpen } from '../src/model.mjs'
 
 const DAY = 86_400_000
 const now = Date.now()
@@ -19,6 +23,7 @@ const SIDE_TEAM = { id: 'team-pet', key: 'PET', name: 'Petri', color: '#4cb782' 
 const STATES = {
   triage: { id: 's-tri', name: 'Triage', type: 'triage', color: '#fc7840', position: 0 },
   backlog: { id: 's-bl', name: 'Backlog', type: 'backlog', color: '#bec2c8', position: 1 },
+  hold: { id: 's-hold', name: 'On hold', type: 'backlog', color: '#95a2b3', position: 1.5 },
   todo: { id: 's-todo', name: 'Todo', type: 'unstarted', color: '#e2e2e2', position: 2 },
   progress: { id: 's-ip', name: 'In Progress', type: 'started', color: '#f2c94c', position: 3 },
   review: { id: 's-rev', name: 'In Review', type: 'started', color: '#0f9d58', position: 4 },
@@ -106,6 +111,43 @@ const CYCLE_OTHERS = [
   make(ENG, 158, 'Telemetry for sync conflicts', 'done', 3, { assignee: PEOPLE.ana, cycle: CYCLE, updatedAt: ago(1), estimate: 1 })
 ]
 
+// Issues that wait, only with `waiting` in the config.
+const WAITING_ISSUES = [
+  make(ENG, 180, 'Let people choose which folders sync on a metered connection, and remember the choice for every network they join', 'todo', 2, { project: PROJECTS.sync, labels: [LABELS.feature, LABELS.ux], estimate: 5 }),
+  make(ENG, 181, 'Move the billing settings to the new account page', 'todo', 3, { project: PROJECTS.billing, estimate: 3 }),
+  make(ENG, 182, 'Email customers a month before their annual plan renews', 'backlog', 2, { project: PROJECTS.billing, labels: [LABELS.feature] }),
+  make(ENG, 184, 'Show people what the sync queue is doing', 'todo', 2, { project: PROJECTS.sync }),
+  make(ENG, 185, 'Show how many writes are waiting', 'todo', 3, { project: PROJECTS.sync, labels: [LABELS.ux], estimate: 2 }),
+  make(ENG, 186, 'Ask five customers which reports they print', 'hold', 3, { labels: [LABELS.ux] }),
+  make(ENG, 187, 'Send a webhook again when the customer’s server refused it', 'backlog', 3, { labels: [LABELS.infra] }),
+  make(ENG, 188, 'Keep an unsent comment when the page reloads', 'todo', 2, { labels: [LABELS.bug], estimate: 1 }),
+  make(DES, 52, 'Icons for the states of a synced file: waiting, sending, in conflict, and left out because the connection is metered', 'todo', 3, { project: PROJECTS.sync, labels: [LABELS.ux], estimate: 2 }),
+  make(ENG, 183, 'Choose a new email provider', 'canceled', 0, { assignee: PEOPLE.sam }),
+  make(DES, 49, 'Agree on the wording of the conflict banner with the support team', 'todo', 2, { assignee: PEOPLE.ana })
+]
+const BLOCKERS = { 'ENG-156': ['DES-49'], 'ENG-180': ['ENG-142'], 'ENG-181': ['ENG-160', 'ENG-163', 'DES-48'], 'ENG-182': ['ENG-183'], 'ENG-184': ['ENG-150'] }
+const PARENTS = { 'ENG-185': 'ENG-184' }
+
+function waitingOf(issue) {
+  const named = (key) => ({ key, title: all(true).find((i) => i.key === key).title })
+  const parent = PARENTS[issue.key]
+  const by = BLOCKERS[issue.key] ?? BLOCKERS[parent] ?? []
+  const waiting = (state) => ({ state, by: by.map(named), parent: parent ? named(parent) : null })
+  if (by.length) return waiting(by.includes('ENG-183') ? 'canceled' : 'blocked')
+  if (issue.key === 'ENG-187') return waiting('unknown')
+  if (issue.state.type === 'started' || issue.state.type === 'triage') return waiting('started')
+  if (issue.state.name === STATES.hold.name) return waiting('hold')
+  return waiting('ready')
+}
+
+// One workspace for each state, to pick in the workspace menu.
+const STATE_WORKSPACES = [
+  { id: 'ws-none', name: 'Made up: nothing is ready', show: (i) => (['ready', 'unknown'].includes(i.waiting.state) ? null : i) },
+  { id: 'ws-checking', name: 'Made up: still checking', show: (i) => ({ ...i, waiting: { state: 'checking', by: [], parent: null } }) },
+  { id: 'ws-unknown', name: 'Made up: a check failed', show: (i, n) => (n % 3 ? i : { ...i, waiting: { state: 'unknown', by: [], parent: null } }) },
+  { id: 'ws-down', name: 'Made up: Linear is down', show: () => { throw Object.assign(new Error('Linear could not be reached. Check the connection and try again.'), { kind: 'error' }) } }
+]
+
 const COMMENTS = {
   'ENG-142': [
     { id: 'cm1', body: 'Seeing this on flaky hotel Wi-Fi: the write sits in the queue until a reload. Logs attached in the linked PR.', createdAt: ago(2), parentId: null, user: PEOPLE.sam },
@@ -119,8 +161,8 @@ const DESCRIPTIONS = {
     'When the app goes offline, writes are queued. After the connection comes back, the queue is not retried until the next user action.\n\n## Expected\n\n- Queued writes are retried within a few seconds of reconnecting\n- Order is kept\n- A failed retry backs off instead of looping\n\nSee `SyncQueue.flush()` and the [reconnect notes](https://example.com/notes/reconnect).'
 }
 
-function all() {
-  return [...ISSUES, ...TEAM_BACKLOG, ...CYCLE_OTHERS]
+function all(waiting = false) {
+  return [...ISSUES, ...TEAM_BACKLOG, ...CYCLE_OTHERS, ...(waiting ? WAITING_ISSUES : [])]
 }
 
 const scoped = (issues, ws, q) =>
@@ -134,10 +176,12 @@ export async function fixtureRun(args) {
 
 export function createFixtureSelector({ config = {} } = {}) {
   const keyed = config.noKeys ? [] : [ACME]
+  const waiting = Boolean(config.waiting)
+  const states = waiting ? STATE_WORKSPACES : []
   return {
     mode: async () => 'auto',
     async workspaces() {
-      return { workspaces: [{ ...ACME, backend: config.noKeys ? 'cli' : 'api', cycles: !config.noKeys }, { ...SIDE, backend: 'cli', cycles: false }], errors: [] }
+      return { workspaces: [{ ...ACME, backend: config.noKeys ? 'cli' : 'api', cycles: !config.noKeys }, { ...SIDE, backend: 'cli', cycles: false }, ...states.map(({ id, name }) => ({ id, name, backend: 'cli', cycles: false }))], errors: [] }
     },
     keys: () => keyed,
     async teams(ws) {
@@ -152,7 +196,12 @@ export function createFixtureSelector({ config = {} } = {}) {
       return Object.values(PROJECTS).map((p) => ({ id: p.id, name: p.name, workspaceId: ACME.id, teamIds: [ENG.id] })).filter((p) => ws === 'all' || p.workspaceId === ws)
     },
     async listIssues(ws, q) {
-      const pool = all()
+      const pool = all(waiting)
+      const state = states.find((s) => s.id === ws)
+      if (state) {
+        const mine = pool.filter((i) => i.assignee?.id === PEOPLE.me.id && isOpen(i))
+        return { issues: mine.map((i, n) => state.show({ ...i, waiting: waitingOf(i) }, n)).filter(Boolean), partial: false, errors: [] }
+      }
       let issues
       if (q.view === 'mine') issues = pool.filter((i) => i.assignee?.id === PEOPLE.me.id)
       else if (q.view === 'created') issues = pool.filter((i) => i.creator?.id === PEOPLE.me.id && i.assignee?.id !== PEOPLE.me.id).concat(ISSUES.slice(0, 4))
@@ -165,12 +214,14 @@ export function createFixtureSelector({ config = {} } = {}) {
         issues = pool.filter((i) => i.cycle?.id === CYCLE.id && (ws !== 'all' || withKey.includes(i.workspace.id)))
       }
       else issues = pool.filter((i) => `${i.key} ${i.title}`.toLowerCase().includes(String(q.text).toLowerCase()))
+      if (waiting && q.view === 'mine') issues = issues.map((i) => (isOpen(i) ? { ...i, waiting: waitingOf(i) } : i))
       return { issues: scoped(issues, ws, q), partial: false, errors: [] }
     },
     async issue(ws, key) {
-      const issue = all().find((i) => i.key === key)
+      const issue = all(waiting).find((i) => i.key === key)
       if (!issue) throw Object.assign(new Error('That issue was not found.'), { kind: 'not-found' })
-      const children = key === 'ENG-142' ? [all().find((i) => i.key === 'ENG-122'), make(ENG, 143, 'Keep queue order across app restarts', 'todo', 3, { assignee: PEOPLE.sam })] : []
+      const children = key === 'ENG-142' ? [all().find((i) => i.key === 'ENG-122'), make(ENG, 143, 'Keep queue order across app restarts', 'todo', 3, { assignee: PEOPLE.sam })] : all(waiting).filter((i) => PARENTS[i.key] === key)
+      const blockers = waiting ? (BLOCKERS[key] ?? []).map((k) => ({ id: `b-${k}`, kind: 'blockedBy', issue: all(true).find((i) => i.key === k) })) : []
       return {
         issue: { ...issue, description: DESCRIPTIONS[key] ?? 'Made-up description for a screenshot.' },
         comments: COMMENTS[key] ?? [],
@@ -181,7 +232,7 @@ export function createFixtureSelector({ config = {} } = {}) {
                 { id: 'r1', kind: 'blocks', issue: { id: 'x', key: 'ENG-150', title: 'Background sync for mobile clients', url: 'https://linear.app/acme/issue/ENG-150' } },
                 { id: 'r2', kind: 'relatedTo', issue: { id: 'y', key: 'ENG-156', title: 'Show a conflict banner when two edits collide', url: 'https://linear.app/acme/issue/ENG-156' } }
               ]
-            : [],
+            : blockers,
         attachments: key === 'ENG-142' ? [{ id: 'a1', title: 'Retry queued writes with backoff #812', subtitle: 'Open · 3 files changed', url: 'https://github.com/acme/app/pull/812', source: 'github', createdAt: ago(1) }] : [],
         more: {}
       }
@@ -194,7 +245,7 @@ export function createFixtureSelector({ config = {} } = {}) {
       }
     },
     async update(ws, key, change) {
-      const issue = all().find((i) => i.key === key)
+      const issue = all(waiting).find((i) => i.key === key)
       if (!issue) return
       if (change.state) {
         const s = Object.values(STATES).find((x) => x.id === change.state.id)

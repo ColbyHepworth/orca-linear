@@ -14,14 +14,14 @@ function setup(settings = {}) {
 
 const started = (key, extra = {}) => issue({ key, state: { type: 'started', name: 'In Progress' }, ...extra })
 
-test('updates the status bar from my issues, hiding it when idle', async () => {
+test('updates the status bar from my issues, and keeps it when there is nothing to count', async () => {
   const { poller, calls } = setup()
   await poller.onMine([started('ENG-1'), started('ENG-2', { priority: 1 })])
   assert.deepEqual(calls[0], ['statusBar.update', { id: 'linear', visible: true, text: '2 in progress · 1 urgent', icon: 'activity', tone: 'warning', tooltip: 'Linear: 2 issues in progress, 1 urgent issue open' }])
   await poller.onMine([started('ENG-1'), started('ENG-2', { priority: 1 })])
   assert.equal(calls.filter((c) => c[0] === 'statusBar.update').length, 1)
   await poller.onMine([])
-  assert.deepEqual(calls.at(-1), ['statusBar.update', { id: 'linear', visible: false }])
+  assert.deepEqual(calls.at(-1), ['statusBar.update', { id: 'linear', visible: true, text: 'Linear', icon: 'activity', tone: 'neutral', tooltip: 'Linear: 0 issues in progress, 0 urgent issues open' }])
 })
 
 test('notifies new assignments only when asked, never on the first poll', async () => {

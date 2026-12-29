@@ -11,7 +11,7 @@ const META = {
   labels: []
 }
 
-function setup({ context = { branch: 'pat/eng-12-made-up', displayName: 'eng-12', terminals: [] } } = {}) {
+function setup({ context = { branch: 'pat/eng-12-made-up', displayName: 'eng-12', terminals: [] }, waiting } = {}) {
   const writes = []
   const posts = []
   const selector = {
@@ -30,7 +30,7 @@ function setup({ context = { branch: 'pat/eng-12-made-up', displayName: 'eng-12'
   const avatars = { remember: (v) => (remembered.push(v), v), get: async (url) => (url === 'https://public.linear.app/pat.png' ? 'data:image/png;base64,AA==' : null) }
   const keys = { list: async () => [], add: async (key) => ({ id: 'org', name: key }), remove: async () => {} }
   const host = { call: async (method) => (method === 'workspace.readContext' ? context : null) }
-  const handlers = createPanelHandlers({ selector, store, keys, avatars, startWork: { find: async (i) => ({ asked: i }), linkedIssue: async (id) => (id === 'ws-linked' ? 'ENG-7' : null) }, host })
+  const handlers = createPanelHandlers({ selector, store, keys, avatars, startWork: { find: async (i) => ({ asked: i }), linkedIssue: async (id) => (id === 'ws-linked' ? 'ENG-7' : null) }, host, waiting })
   return { handlers, writes, posts, remembered }
 }
 
@@ -111,4 +111,25 @@ test('a cached detail opens instantly', async () => {
 test('avatars come back as data URLs', async () => {
   const { handlers } = setup()
   assert.deepEqual(await handlers.avatar({ url: 'https://public.linear.app/pat.png' }), { url: 'https://public.linear.app/pat.png', dataUrl: 'data:image/png;base64,AA==' })
+})
+
+test('Ready holds my issues that can start, and a refresh reads again what blocks them', async () => {
+  const asked = []
+  const waiting = {
+    expire: () => asked.push('expire'),
+    read: async () => void asked.push('read'),
+    add: async (list, { own = false } = {}) => (asked.push(own), { ...list, issues: list.issues.map((i) => ({ ...i, state: { type: 'unstarted', name: 'Todo' }, waiting: { state: 'ready', by: [], parent: null } })) })
+  }
+  const { handlers } = setup({ waiting })
+  const ready = await handlers['issues.list']({ view: 'ready', workspace: 'all', force: true })
+  assert.deepEqual([ready.issues.map((i) => i.key), ready.checking, ready.unknown], [['ENG-1'], 0, 0])
+  await handlers['issues.list']({ view: 'backlog', workspace: 'all' })
+  assert.deepEqual(asked, ['expire', true, false])
+
+  // No other list brings my issues, so the refresh starts it.
+  asked.length = 0
+  await handlers['issues.list']({ view: 'backlog', workspace: 'all', force: true })
+  assert.deepEqual(asked, ['expire', 'read', false])
+  const found = await handlers['issues.search']({ workspace: 'all', text: 'made-up' })
+  assert.ok(found.issues.every((i) => i.waiting))
 })

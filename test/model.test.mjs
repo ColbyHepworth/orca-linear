@@ -85,8 +85,8 @@ test('due dates: overdue, soon, or nothing', () => {
 })
 
 test('the status bar counts work in progress and open urgent issues', () => {
-  assert.equal(statusBarView([]), null)
-  assert.equal(statusBarView([issue({ state: { type: 'backlog', name: 'Backlog' }, priority: 2 })]), null)
+  assert.equal(statusBarView([]).text, 'Linear')
+  assert.equal(statusBarView([issue({ state: { type: 'backlog', name: 'Backlog' }, priority: 2 })]).text, 'Linear')
   const view = statusBarView([
     issue({ state: { type: 'started', name: 'In Progress' } }),
     issue({ state: { type: 'started', name: 'In Review' }, priority: 1 }),

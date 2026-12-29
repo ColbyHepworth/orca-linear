@@ -34,6 +34,8 @@ export function createIssueStore({ storage, fetchList, post = () => {}, now = Da
     const job = (async () => {
       try {
         const result = await fetchList(params)
+        // Something was changed while it was read, so it may be from before that.
+        if (inflight.get(key) !== job) return { issues: result.issues, partial: Boolean(result.partial), errors: result.errors ?? [], at: now() }
         const entry = { issues: result.issues, partial: Boolean(result.partial), errors: result.errors ?? [], at: now() }
         fetchedAt.set(key, entry.at)
         await storage.set(PREFIX + key, entry)
@@ -41,7 +43,7 @@ export function createIssueStore({ storage, fetchList, post = () => {}, now = Da
         onFresh(params, entry)
         return entry
       } finally {
-        inflight.delete(key)
+        if (inflight.get(key) === job) inflight.delete(key)
       }
     })()
     inflight.set(key, job)
@@ -72,10 +74,11 @@ export function createIssueStore({ storage, fetchList, post = () => {}, now = Da
 
     cached: async (params) => (await Promise.resolve(storage.get(PREFIX + listKey(params))).catch(() => null)) ?? null,
 
-    // After a write: every list may have changed. Forget when they were fetched so the next ask
-    // refreshes, and tell open panels.
+    // After a write: every list may have changed. Forget when they were fetched, and what is being
+    // read now, so the next ask refreshes, and tell open panels.
     invalidate() {
       fetchedAt.clear()
+      inflight.clear()
       post('issues.changed', { key: '*' })
     }
   }

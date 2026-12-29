@@ -24,7 +24,7 @@ const THEMES = {
 
 // Runs in the page before the panel does. Orca rejects a request it cannot deliver; the panel's own
 // handlers never reject.
-function stubOrca({ stored, theme, themes }) {
+function stubOrca({ stored, place, theme, themes }) {
   const listeners = new Map()
   const on = (name, fn) => {
     listeners.set(name, [...(listeners.get(name) ?? []), fn])
@@ -52,6 +52,7 @@ function stubOrca({ stored, theme, themes }) {
     },
     on,
     storage: { get: async (key) => stored[key] ?? null, set: async (key, value) => void (await record('saved', { [key]: value })) },
+    document: { get: async () => ({}), getViewState: () => place, setViewState: (value) => void record('places', value) },
     shell: { openExternal: async (url) => void (await record('opened', url)) }
   })
   new MutationObserver((_, observer) => {
@@ -71,6 +72,7 @@ export class Panel {
     this.done = []
     this.saved = []
     this.opened = []
+    this.places = []
     this.workspacesOpened = []
     this.pictures = []
     this.answers = new Map()
@@ -114,10 +116,12 @@ export class Panel {
         projects: createStartProjects({ storage, childrenOf: async (ws, key) => ({ keys: (await selector.issue(ws, key)).children.map((c) => c.key), more: false }) })
       })
     })
+    // The full tab tells the worker that it is there, and how wide it is.
+    Object.assign(this.handlers, { 'tab.here': () => new Promise(() => {}), 'tab.size': async () => null })
   }
 
-  // `ui` is the saved view and filters, and `stored` what else is saved.
-  async open({ ui = null, stored = {}, theme = 'dark', path = 'panel/index.html' } = {}) {
+  // `ui` is what the sidebar saved, `stored` what else is, and `place` what Orca kept for the tab.
+  async open({ ui = null, stored = {}, place = null, theme = 'dark', path = 'panel/index.html' } = {}) {
     const { page } = this
     await page.route('**/*', async (route) => {
       const { origin, pathname } = new URL(route.request().url())
@@ -128,7 +132,7 @@ export class Panel {
     await page.exposeFunction('panelRequest', (name, input) => this.#request(name, input))
     await page.exposeFunction('panelRecord', (kind, value) => void this[kind].push(value))
     await page.clock.install({ time: NOW })
-    await page.addInitScript(stubOrca, { stored: { ui, ...stored }, theme, themes: THEMES })
+    await page.addInitScript(stubOrca, { stored: { ui, ...stored }, place, theme, themes: THEMES })
     await page.goto(`${ORIGIN}/${path}`)
   }
 
@@ -196,7 +200,7 @@ export class Panel {
   }
 
   row(key) {
-    return this.page.locator('.row').filter({ has: this.page.getByText(key, { exact: true }) })
+    return this.page.locator('.row').filter({ has: this.page.locator('.id').getByText(key, { exact: true }) })
   }
 
   get selected() {

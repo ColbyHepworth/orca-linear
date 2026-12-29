@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="./panel.css" />
+    <link rel="stylesheet" href="./tab.css" />
+  </head>
+  <body>
+    <header>
+      <div class="bar" id="bar">
+        <div class="spacer"></div>
+        <div class="seg" id="layout" role="group" aria-label="Layout"></div>
+        <button class="icon-btn" id="refresh" title="Refresh (R)" aria-label="Refresh"></button>
+        <button class="icon-btn" id="gear" title="Connection and API keys" aria-label="Connection and API keys"></button>
+      </div>
+    </header>
+    <div id="panes">
+      <section id="list" aria-label="Issues"><main id="main" tabindex="-1"></main></section>
+      <section id="side" aria-label="Issue" tabindex="-1"></section>
+    </div>
+    <footer id="footer"></footer>
+    <script type="module" src="./tab.mjs"></script>
+  </body>
+</html>

@@ -17,6 +17,11 @@ share link: `orca://plugins/bautistapessagno.linear-issues?catalog=community`
 - **My issues**, grouped the way Linear groups them: In Progress, In Review, Todo, Backlog, then
   recently completed and canceled work, collapsed. Urgent first inside each group. In Progress and
   Todo show even when they are empty.
+- **Ready**: the issues of yours that can start now. Nothing that blocks them or their parent is
+  still open, they are not on hold, and they have no open sub-issues.
+  Without an API key, a sub-issue of somebody else's issue is counted as not checked, because Orca
+  doesn't say which issue it belongs to.
+- A blocked issue says what blocks it, wherever one of your issues is listed.
 - **Cycle**, **Backlog**, **Created** and **Triage** (when the team has a triage state).
 - Each row shows the priority, identifier, status, title and assignee, then labels, project,
   cycle, estimate and due date (overdue in red).
@@ -38,8 +43,11 @@ share link: `orca://plugins/bautistapessagno.linear-issues?catalog=community`
   picks another one for a single issue and its sub-issues. The start message and the agent are in
   the plugin's settings. Whether the agent opens as a chat or in a terminal follows your choice for
   it in Orca.
-- **Status bar**: `3 in progress · 1 urgent`, amber while something urgent is open, hidden when
-  there is nothing to count.
+- **A full tab**: press the count in the status bar, or `Ctrl+Alt+L` (`⌘⌥L` on a Mac). It shows
+  the list over the full width, the list with the open issue beside it, or a board with a column of
+  cards for each status. Drag a card to another column to change its status in Linear. Orca's right
+  sidebar closes while the tab is in front, and comes back when you leave it.
+- **Status bar**: `3 in progress · 1 urgent`, amber while something urgent is open.
 - Optional desktop notification when an issue is newly assigned to you.
 
 ![My issues grouped by status with the branch's issue pinned on top, and the team backlog, in Orca's light theme](images/my-issues.png)
@@ -61,10 +69,13 @@ Needs Orca 1.4.248 or newer, with Linear connected in Orca's settings.
 2. Full-access plugins need Orca's setting that allows them (off by default).
 3. Review what it asks for and click **Enable**:
    - its own storage, settings and encrypted secrets (the issue cache, your settings, API keys);
-   - read your focused workspace's name and branch (to find its issue);
-   - open your workspaces (for **Start work**, which makes new ones through Orca's command line);
+   - read your focused workspace's name and branch (to find its issue, and to know when you leave
+     the tab);
+   - open your workspaces (for **Start work**, which makes new ones through Orca's command line) and
+     run Orca's own commands (to close and open its right sidebar);
    - show desktop notifications (only if you turn them on).
-4. Open **Linear Issues** in the right sidebar.
+4. Open **Linear Issues** in the right sidebar, or as a tab with `Ctrl+Alt+L`. The tab has its own
+   row, **Linear Issues**, in Orca's left sidebar.
 
 ## The current cycle: add a Linear API key
 
@@ -84,10 +95,10 @@ Remove a key from the same screen.
 
 | Key | In the list | In an issue |
 | --- | --- | --- |
-| `j` `k` or arrows | move | |
+| `j` `k` or arrows | move, among cards also with `h` `l` | |
 | `Enter` | open the issue | |
 | `/` | filter | |
-| `1`–`5` | switch view | |
+| `1`–`6` | switch view | |
 | `r` | refresh | |
 | `o` | open in Linear | open in Linear |
 | `s` `p` `a` | | status, priority, assignee |
@@ -102,6 +113,7 @@ Orca → Settings → Plugins → Linear Issues:
   only, or API keys only.
 - **Refresh every**: how often your issues and the status bar refresh (default 5 minutes).
 - **Show completed work from the last**: days of completed and canceled issues kept in the list.
+- **Statuses that mean on hold**: issues with these statuses never show as ready (default `On hold`).
 - **Notify me of new assignments**: off by default.
 - **Orca CLI path**: only if the plugin cannot find Orca's command line tool by itself.
 

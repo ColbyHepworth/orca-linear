@@ -74,3 +74,14 @@ test('a missing CLI still lists API workspaces', async () => {
   assert.deepEqual(out.workspaces.map((w) => w.id), ['ws-home'])
   assert.equal(out.errors.length, 1)
 })
+
+test('what blocks my issues is read at once with an API key, and one at a time without', async () => {
+  const cli = { ...fakeBackend('cli'), waitsOf: async (ws, key) => ['cli', ws, key], topLevel: async () => ['A-1'], typeOf: async () => 'started' }
+  const api = { ...fakeBackend('api'), waits: async (ws) => new Map([['H-1', ws]]) }
+  const selector = createBackendSelector({ cli, api, keys: keysWith(WS_HOME.id), settings: fakeSettings() })
+  assert.deepEqual([...(await selector.waitsAtOnce(WS_HOME.id))], [['H-1', 'ws-home']])
+  assert.equal(await selector.waitsAtOnce(WS_ACME.id), null)
+  assert.deepEqual(await selector.waitsOf(WS_ACME.id, 'A-1'), ['cli', 'ws-acme', 'A-1'])
+  assert.deepEqual(await selector.topLevel(WS_ACME.id), ['A-1'])
+  assert.equal(await selector.typeOf(WS_ACME.id, 'A-2'), 'started')
+})

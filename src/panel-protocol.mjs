@@ -6,7 +6,7 @@
 //   focus.get                                   → { branch, key } | null
 //   teams.list       { workspace }              → Team[]
 //   projects.list    { workspace }              → Project[]
-//   issues.list      { view, workspace, team?, project?, force? } → { issues, at, stale, partial, errors, key }
+//   issues.list      { view, workspace, team?, project?, force? } → { issues, at, stale, partial, errors, key }, and { checking, unknown } for Ready
 //   issues.search    { workspace, team?, text } → { issues }
 //   issue.get        { workspace, key }         → IssueDetail
 //   team.meta        { workspace, team }        → { states, members, labels } (team = key)
@@ -25,9 +25,10 @@
 // members before the backend sees it.
 import { bad, errorReply } from './errors.mjs'
 import { keyFromBranch } from './model.mjs'
+import { readyList } from './waiting.mjs'
 import { checkKey } from '../backends/cli.mjs'
 
-export const VIEWS = Object.freeze(['mine', 'cycle', 'backlog', 'created', 'triage'])
+export const VIEWS = Object.freeze(['mine', 'ready', 'cycle', 'backlog', 'created', 'triage'])
 const ID = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/
 const TEAM_KEY = /^[A-Za-z0-9]{1,10}$/
 const MAX_COMMENT = 10_000
@@ -53,7 +54,7 @@ const teamKeyOf = (value) => {
   return value
 }
 
-export function createPanelHandlers({ selector, store, keys, avatars, startWork, host, now = Date.now, dev = null }) {
+export function createPanelHandlers({ selector, store, keys, avatars, startWork, host, waiting = null, now = Date.now, dev = null }) {
   const metaCache = new Map()
   const details = new Map()
 
@@ -118,15 +119,22 @@ export function createPanelHandlers({ selector, store, keys, avatars, startWork,
 
     'issues.list': async (input) => {
       if (!VIEWS.includes(input.view)) throw bad(`Unknown view: ${input.view}`)
-      const params = { view: input.view, workspace: workspaceOf(input), team: optionalId(input.team, 'team'), project: optionalId(input.project, 'project') }
-      return avatars.remember(await store.list(params, { force: Boolean(input.force) }))
+      const ready = input.view === 'ready'
+      const params = { view: ready ? 'mine' : input.view, workspace: workspaceOf(input), team: optionalId(input.team, 'team'), project: optionalId(input.project, 'project') }
+      if (input.force) waiting?.expire()
+      const stored = avatars.remember(await store.list(params, { force: Boolean(input.force) }))
+      // My issues start it on their own.
+      if (input.force && params.view !== 'mine') void waiting?.read()
+      const list = waiting ? await waiting.add(stored, { own: params.view === 'mine' }) : stored
+      return ready ? readyList(list) : list
     },
 
     'issues.search': async (input) => {
       const text = typeof input.text === 'string' ? input.text.trim() : ''
       if (!text || text.length > 200) throw bad('Type something to search for.')
       const result = await selector.listIssues(workspaceOf(input), { view: 'search', text, team: optionalId(input.team, 'team') })
-      return avatars.remember({ issues: result.issues, errors: result.errors ?? [] })
+      const found = avatars.remember({ issues: result.issues, errors: result.errors ?? [] })
+      return waiting ? waiting.add(found) : found
     },
 
     'issue.get': async (input) => {

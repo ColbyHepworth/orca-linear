@@ -191,3 +191,20 @@ test('a command that runs out of time is told apart from an error Orca reported'
   await assert.rejects(runner(new Error('exit 1'), JSON.stringify({ ok: false, error: { code: 'create_failed', message: 'disk full' } }))(['worktree', 'create']), (e) => e.kind === 'error' && e.orcaCode === 'create_failed')
   assert.deepEqual(limits, [1234, 30_000])
 })
+
+test('reads what blocks an issue, my issues without a parent, and one status', async () => {
+  const other = (relationship, identifier) => ({ relationship, relatedIssue: { identifier, title: `Title of ${identifier}` } })
+  const { run, calls } = fakeRun({
+    'linear issue': { issue: cliRow(), children: [cliRow({ identifier: 'ENG-2' })], relations: [other('blockedBy', 'ENG-9'), other('blocks', 'ENG-8'), other('relatedTo', 'ENG-7')], meta: { sections: { children: { mayHaveMore: true }, relations: { hasMore: false } } } },
+    'linear list-issues': { issues: [cliRow({ identifier: 'ENG-3' })], meta: {} }
+  })
+  const backend = createCliBackend({ run })
+  assert.deepEqual(await backend.waitsOf('ws-acme', 'ENG-1'), { blockedBy: [{ key: 'ENG-9', title: 'Title of ENG-9' }], children: [{ key: 'ENG-2', type: 'started' }], more: { relations: false, children: true } })
+  assert.deepEqual(await backend.topLevel('ws-acme'), ['ENG-3'])
+  assert.equal(await backend.typeOf('ws-acme', 'ENG-9'), 'started')
+  assert.deepEqual(calls.map((c) => c.args), [
+    ['linear', 'issue', 'ENG-1', '--children', '--relations', '--depth', '1', '--workspace', 'ws-acme'],
+    ['linear', 'list-issues', '--assignee', 'me', '--parent-id', 'null', '--workspace', 'ws-acme'],
+    ['linear', 'issue', 'ENG-9', '--workspace', 'ws-acme']
+  ])
+})

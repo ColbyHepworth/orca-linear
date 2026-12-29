@@ -72,6 +72,10 @@ const icon = (body, size = 14) => `<svg width="${size}" height="${size}" viewBox
 export const ICONS = {
   chevronDown: icon('<path d="M4.5 6.5 L8 10 L11.5 6.5"/>', 12),
   chevronRight: icon('<path d="M6.5 4.5 L10 8 L6.5 11.5"/>', 12),
+  blocked: icon('<circle cx="8" cy="8" r="5.5"/><path d="M4.2 4.2 L11.8 11.8"/>', 12),
+  rows: icon('<path d="M2.5 4 H13.5 M2.5 8 H13.5 M2.5 12 H13.5"/>', 12),
+  cards: icon('<rect x="2" y="3" width="3.4" height="10" rx="1"/><rect x="6.8" y="3" width="3.4" height="6.5" rx="1"/><path d="M12.6 3 H13 M12.6 6 H13"/>', 12),
+  columns: icon('<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.8 3 V13"/>', 12),
   back: icon('<path d="M9.5 3.5 L5 8 L9.5 12.5"/>'),
   refresh: icon('<path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2.8 V5.3 H10.5"/>'),
   external: icon('<path d="M9 3 H13 V7"/><path d="M13 3 L7.5 8.5"/><path d="M11.5 9.5 V12.5 H3.5 V4.5 H6.5"/>'),
