@@ -15,12 +15,16 @@ share link: `orca://plugins/bautistapessagno.linear-issues?catalog=community`
 ## What you get
 
 - **My issues**, grouped the way Linear groups them: In Progress, In Review, Todo, Backlog, then
-  recently completed and canceled work, collapsed. Urgent first inside each group.
+  recently completed and canceled work, collapsed. Urgent first inside each group. In Progress and
+  Todo show even when they are empty.
 - **Cycle**, **Backlog**, **Created** and **Triage** (when the team has a triage state).
 - Each row shows the priority, identifier, status, title and assignee, then labels, project,
   cycle, estimate and due date (overdue in red).
-- Filters by Linear workspace, team and project, and a filter box. Press Enter in it to search
-  all of Linear.
+- The button beside the tabs hides the tabs and statuses you don't use. A line below the list says
+  how many issues are hidden.
+- The title is the selected team. Press it to change the team, or the Linear workspace if more than
+  one is connected.
+- A project filter and a filter box. Press Enter in it to search all of Linear.
 - The issue of the Orca workspace you have open is pinned at the top and marked in the list. It is
   read from the issue linked to the workspace, from the branch name, such as `pat/eng-142-fix-sync`,
   or from the workspace's name.

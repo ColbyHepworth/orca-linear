@@ -68,6 +68,27 @@ export async function teamMeta(workspace, teamKey) {
   return meta
 }
 
+// Each team's statuses as last seen, kept on this computer so that a status without issues can show at once.
+const STATUSES = 'statuses'
+let statuses = {}
+const asked = new Set()
+export const statusesOf = (teamId) => statuses[teamId]
+
+export async function recallStatuses() {
+  const saved = await orca.storage.get(STATUSES).catch(() => null)
+  if (saved && typeof saved === 'object') statuses = Object.fromEntries(Object.entries(saved).filter(([, states]) => Array.isArray(states)))
+}
+
+// Asks once for the statuses of each of `teams`: { id, key, workspaceId }.
+export async function learnStatuses(teams) {
+  const news = teams.filter((t) => !asked.has(t.id))
+  if (!news.length) return
+  news.forEach((t) => asked.add(t.id))
+  await Promise.all(news.map((t) => teamMeta(t.workspaceId, t.key).then((meta) => (statuses = { ...statuses, [t.id]: meta.states }), () => asked.delete(t.id))))
+  orca.storage.set(STATUSES, statuses).catch(() => {})
+  changed()
+}
+
 export const statusProgress = (issue) => stateProgress(issue.state, startedOrder.get(issue.team?.key))
 
 // ---------- people's pictures ----------

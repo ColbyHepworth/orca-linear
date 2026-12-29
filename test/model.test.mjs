@@ -49,6 +49,21 @@ test('known state positions order groups of one type', () => {
   assert.equal(groups[0].progress < groups[1].progress, true)
 })
 
+test('states that always show get a group without issues, in their place', () => {
+  const always = [
+    { name: 'In Progress', type: 'started', color: '#f2c94c' },
+    { name: 'Todo', type: 'unstarted', color: '#e2e2e2' }
+  ]
+  const list = [issue({ key: 'A-1', state: { name: 'Backlog', type: 'backlog' } }), issue({ key: 'A-2', state: { name: 'todo', type: 'unstarted' } })]
+  const read = (issues) => groupIssues(issues, { now: NOW, always }).map((g) => [g.id, g.issues.map((i) => i.key), g.color])
+  assert.deepEqual(read(list), [
+    ['started:in progress', [], '#f2c94c'],
+    ['unstarted:todo', ['A-2'], '#e2e2e2'],
+    ['backlog:backlog', ['A-1'], groupIssues([list[0]])[0].color]
+  ])
+  assert.deepEqual(read([]).map(([id]) => id), ['started:in progress', 'unstarted:todo'])
+})
+
 test('reads the issue key from a branch name', () => {
   assert.equal(keyFromBranch('pat/eng-123-fix-login'), 'ENG-123')
   assert.equal(keyFromBranch('feature/ENG-7'), 'ENG-7')

@@ -49,7 +49,7 @@ const SCENES = {
     panel.hold('issues.list')
     await panel.open(options)
     await expect(panel.main.locator('.skel')).toHaveCount(9)
-    await expect(panel.button('All workspaces')).toBeVisible()
+    await expect(panel.team).toBeVisible()
   },
   issue,
   formatted: async (panel, options) => {

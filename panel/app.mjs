@@ -89,7 +89,7 @@ async function start() {
   applyTheme()
   $('refresh').innerHTML = ICONS.refresh
   $('gear').innerHTML = ICONS.gear
-  $('bar').prepend(list.controls.workspace)
+  $('bar').prepend(list.controls.team)
   $('header').append(list.controls.tabs, list.controls.filters)
   main.before(list.controls.focus)
   main.replaceChildren(list.el)
