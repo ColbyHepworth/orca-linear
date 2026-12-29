@@ -5,7 +5,7 @@ import { glyph, h, toast } from './dom.mjs'
 import { ago, cycleLabel, dueLabel } from './format.mjs'
 import { formattedText } from './formatted-text.mjs'
 import { ICONS, color, priorityGlyph, statusGlyph } from './glyphs.mjs'
-import { avatar, statusProgress, teamMeta, workspaceName } from './linear-data.mjs'
+import { avatar, issueOfLink, statusProgress, teamMeta, workspaceName } from './linear-data.mjs'
 import { openMenu } from './menu.mjs'
 import { openExternal, request } from './orca-bridge.mjs'
 import { createStartButton } from './start-button.mjs'
@@ -21,11 +21,13 @@ const hostOf = (url) => {
 }
 
 // `onBack` leaves the page. Without it there is no way back, for a page beside the list. `onChange` says
-// that `place()` changed: which issue is open and what is written in its comment.
+// that `place()` or `drafts()` changed: which issue is open and what is written in its comment.
 export function createIssuePage({ onBack = null, onChange = () => {} } = {}) {
   const el = h('div')
   const startButton = createStartButton()
   let current = null
+  // Where the open issue is in Linear, also while it can't be read.
+  let address = null
   let detail = null
   let failure = null
   // Comments that aren't sent yet, by workspace and issue.
@@ -42,6 +44,7 @@ export function createIssuePage({ onBack = null, onChange = () => {} } = {}) {
     if (!ws) return
     if (current?.workspace !== ws || current.key !== issue.key) openFolds.clear()
     current = { workspace: ws, key: issue.key }
+    address = issue.url ?? null
     // A related issue comes with little more than its title. Its page waits for the rest.
     detail = issue.labels ? { issue, comments: null, children: [], relations: [], attachments: [] } : null
     failure = null
@@ -72,7 +75,14 @@ export function createIssuePage({ onBack = null, onChange = () => {} } = {}) {
   }
 
   // Reads the open issue again.
-  const refresh = () => open({ ...detail?.issue, key: current.key, workspace: { id: current.workspace } })
+  const refresh = () => open({ url: address, ...detail?.issue, key: current.key, workspace: { id: current.workspace } })
+
+  // An issue opens here, and everything else in the browser.
+  function follow(url) {
+    const issue = issueOfLink(url)
+    if (issue) open(issue)
+    else openExternal(url)
+  }
 
   // Answers that are still on their way are dropped.
   function close() {
@@ -117,7 +127,7 @@ export function createIssuePage({ onBack = null, onChange = () => {} } = {}) {
       onBack ? h('button', { class: 'icon-btn', title: 'Back (Esc)', 'aria-label': 'Back', svg: ICONS.back, onclick: onBack }) : null,
       h('span', { class: 'path' }, h('span', { text: workspaceName(workspace) }), h('span', { text: '›' }), h('b', { text: key })),
       h('span', { class: 'spacer' }),
-      issue?.url ? h('button', { class: 'btn', title: 'Open in Linear (O)', onclick: () => openExternal(issue.url) }, glyph(ICONS.external), 'Open in Linear') : null
+      issue?.url || (failure && address) ? h('button', { class: 'btn', title: 'Open in Linear (O)', onclick: () => openExternal(issue?.url ?? address) }, glyph(ICONS.external), 'Open in Linear') : null
     )
     if (failure) {
       el.replaceChildren(crumbs, h('div', { class: 'empty' }, h('h3', { text: 'Could not open the issue' }), h('p', { text: failure.message })))
@@ -146,7 +156,7 @@ export function createIssuePage({ onBack = null, onChange = () => {} } = {}) {
     )
 
     const parts = []
-    parts.push(h('section', { class: 'part' }, h('div', { class: 'md' }, issue.description?.trim() ? formattedText(issue.description, { openFolds, place: 'description' }) : h('p', { class: 'placeholder', text: 'No description.' }))))
+    parts.push(h('section', { class: 'part' }, h('div', { class: 'md' }, issue.description?.trim() ? formattedText(issue.description, { onLink: follow, openFolds, place: 'description' }) : h('p', { class: 'placeholder', text: 'No description.' }))))
 
     if (d.children?.length) {
       const doneCount = d.children.filter((c) => c.state?.type === 'completed').length
@@ -203,7 +213,7 @@ export function createIssuePage({ onBack = null, onChange = () => {} } = {}) {
         'div',
         { class: `comment${reply ? ' reply' : ''}` },
         avatar(c.user, { big: true }),
-        h('div', { style: 'min-width:0' }, h('div', { class: 'who' }, h('b', { text: c.user?.name ?? 'Someone' }), h('time', { text: ago(c.createdAt), title: c.createdAt })), h('div', { class: 'md' }, formattedText(c.body, { openFolds, place: c.id, cutShort: c.truncated })))
+        h('div', { style: 'min-width:0' }, h('div', { class: 'who' }, h('b', { text: c.user?.name ?? 'Someone' }), h('time', { text: ago(c.createdAt), title: c.createdAt })), h('div', { class: 'md' }, formattedText(c.body, { onLink: follow, openFolds, place: c.id, cutShort: c.truncated })))
       )
     const textarea = h('textarea', { id: 'comment', placeholder: 'Leave a comment…', rows: '3', 'aria-label': 'Comment' })
     const target = { ...current }
@@ -302,5 +312,9 @@ export function createIssuePage({ onBack = null, onChange = () => {} } = {}) {
     else if (e.key === 'Backspace') onBack?.()
   }
 
-  return { el, open, refresh, close, draw, key, place }
+  // The comments that aren't sent yet, to keep and to bring back.
+  const unsent = () => Object.fromEntries([...drafts].filter(([, text]) => text.trim()))
+  const restoreDrafts = (saved) => Object.entries(saved ?? {}).forEach(([id, text]) => drafts.set(id, text))
+
+  return { el, open, refresh, close, draw, key, place, drafts: unsent, restoreDrafts }
 }

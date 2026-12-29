@@ -253,8 +253,9 @@ test('the refresh button asks Linear again', async ({ panel }) => {
 })
 
 test('the issue of this workspace is on top and opens', async ({ panel }) => {
-  panel.focus = { branch: 'refs/heads/pat/eng-3-start-time', displayName: 'start-time' }
+  panel.focus = { workspaceId: 'orca-1', branch: 'refs/heads/pat/eng-3-start-time', displayName: 'start-time' }
   await panel.open()
+  await panel.back.click()
   await expect(panel.focusStrip).toContainText('ENG-3')
   await expect(panel.focusStrip).toContainText('Cut the start time')
   await expect(panel.row('ENG-3')).toHaveAttribute('title', 'ENG-3 · the issue of this workspace')
@@ -267,8 +268,9 @@ test('the issue of this workspace follows Orca', async ({ panel }) => {
   await panel.open()
   await panel.shows(MINE)
   await expect(panel.focusStrip).toBeHidden()
-  panel.focus = { branch: 'feat/anything', displayName: 'Show a conflict banner' }
+  panel.focus = { workspaceId: 'orca-2', branch: 'feat/anything', displayName: 'Show a conflict banner' }
   await panel.emit('workspace.changed')
+  await panel.back.click()
   await expect(panel.focusStrip).toContainText('ENG-2')
   panel.focus = null
   await panel.emit('workspace.changed')

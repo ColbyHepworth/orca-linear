@@ -3,7 +3,8 @@
 // message } }` rather than a rejection, so the panel can show the sentence in place.
 //
 //   app.state                                   → { workspaces, errors, mode, keys, focus }
-//   focus.get                                   → { branch, key } | null
+//   focus.get                                   → { orcaWorkspace, branch, name, key, workspace } | null
+//                    `workspace` is the Linear workspace of the issue `key`, null when it isn't connected
 //   teams.list       { workspace }              → Team[]
 //   projects.list    { workspace }              → Project[]
 //   issues.list      { view, workspace, team?, project?, force? } → { issues, at, stale, partial, errors, key }, and { checking, unknown } for Ready
@@ -25,6 +26,7 @@
 // members before the backend sees it.
 import { bad, errorReply } from './errors.mjs'
 import { keyFromBranch } from './model.mjs'
+import { MINE } from './poller.mjs'
 import { readyList } from './waiting.mjs'
 import { checkKey } from '../backends/cli.mjs'
 
@@ -76,16 +78,16 @@ export function createPanelHandlers({ selector, store, keys, avatars, startWork,
 
   const focus = async () => {
     const context = await host.call('workspace.readContext').catch(() => null)
-    if (!context?.branch) return null
-    const branch = context.branch.replace(/^refs\/heads\//, '')
-    let teamKeys
-    try {
-      teamKeys = (await selector.teams('all')).map((t) => t.key)
-    } catch {
-      teamKeys = undefined
-    }
-    const key = (await startWork.linkedIssue(context.workspaceId).catch(() => null)) ?? keyFromBranch(branch, teamKeys)
-    return { branch, name: context.displayName ?? null, key }
+    if (!context) return null
+    const branch = context.branch?.replace(/^refs\/heads\//, '') || null
+    const name = context.displayName || null
+    const here = { orcaWorkspace: context.workspaceId ?? null, branch, name }
+    const teams = await selector.teams('all').catch(() => [])
+    const key = (await startWork.linkedIssue(context.workspaceId).catch(() => null)) ?? keyFromBranch(branch, teams.map((t) => t.key))
+    if (key) return { ...here, key, workspace: teams.find((t) => t.key === key.split('-')[0])?.workspaceId ?? null }
+    const mine = name ? ((await store.cached(MINE))?.issues ?? []) : []
+    const named = mine.find((i) => i.title === name)
+    return { ...here, key: named?.key ?? null, workspace: named?.workspace?.id ?? null }
   }
 
   // Each handler's failure becomes `{ error }`.

@@ -100,6 +100,9 @@ function normalizeDetail(result) {
   }
 }
 
+// Only a team's address says what its Linear workspace is called in links.
+const TEAM_LINK = /^https:\/\/linear\.app\/([^/?#\s]+)\/team\//i
+
 export const checkKey = (key) => {
   if (typeof key !== 'string' || !ISSUE_KEY.test(key)) throw bad('Expected an issue key such as ENG-123.')
   return key.toUpperCase()
@@ -116,7 +119,7 @@ export function createCliBackend({ run, now = Date.now }) {
   const allTeams = async () => {
     if (teamsCache && now() - teamsCache.at < TEAMS_TTL_MS) return teamsCache.teams
     const result = await run(['linear', 'team', 'list', '--workspace', 'all'])
-    const teams = (result.teams ?? []).map((t) => ({ id: t.id, key: t.key, name: t.name, color: t.color ?? null, workspaceId: t.workspace?.id, workspaceName: t.workspace?.name }))
+    const teams = (result.teams ?? []).map((t) => ({ id: t.id, key: t.key, name: t.name, color: t.color ?? null, workspaceId: t.workspace?.id, workspaceName: t.workspace?.name, org: TEAM_LINK.exec(t.url ?? '')?.[1].toLowerCase() ?? null }))
     teamsCache = { at: now(), teams }
     return teams
   }

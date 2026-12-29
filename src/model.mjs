@@ -94,6 +94,13 @@ export function keyFromBranch(branch, teamKeys) {
   return null
 }
 
+// The issue that a link leads to, with the name its Linear workspace has in addresses.
+const ISSUE_LINK = /^https:\/\/linear\.app\/([^/?#\s]+)\/issue\/([A-Za-z0-9]{1,10}-\d{1,7})(?=[/?#]|$)/i
+export function issueInLink(url) {
+  const [, org, key] = ISSUE_LINK.exec(url ?? '') ?? []
+  return key ? { org: org.toLowerCase(), key: key.toUpperCase() } : null
+}
+
 // Text for one line: no line breaks, control characters or doubled spaces.
 export const oneLine = (text) => (typeof text === 'string' ? text.replace(/[\s\p{Cc}]+/gu, ' ').trim() : '')
 
