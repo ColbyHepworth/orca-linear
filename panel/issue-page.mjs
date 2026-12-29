@@ -20,17 +20,24 @@ const hostOf = (url) => {
   }
 }
 
-// `onBack` leaves the page. Without it there is no way back, for a page beside the list.
-export function createIssuePage({ onBack = null } = {}) {
+// `onBack` leaves the page. Without it there is no way back, for a page beside the list. `onChange` says
+// that `place()` changed: which issue is open and what is written in its comment.
+export function createIssuePage({ onBack = null, onChange = () => {} } = {}) {
   const el = h('div')
   const startButton = createStartButton()
   let current = null
   let detail = null
   let failure = null
+  // Comments that aren't sent yet, by workspace and issue.
+  const drafts = new Map()
+  const draftId = ({ workspace, key }) => `${workspace}|${key}`
+  // The issues whose comment is on its way. They can be drawn again meanwhile.
+  const sending = new Set()
+  const place = () => current && { ...current, draft: drafts.get(draftId(current)) ?? '' }
   // The folded sections that were opened, until the issue is left.
   const openFolds = new Set()
 
-  async function open(issue) {
+  async function open(issue, { draft } = {}) {
     const ws = issue.workspace?.id
     if (!ws) return
     if (current?.workspace !== ws || current.key !== issue.key) openFolds.clear()
@@ -38,7 +45,9 @@ export function createIssuePage({ onBack = null } = {}) {
     // A related issue comes with little more than its title. Its page waits for the rest.
     detail = issue.labels ? { issue, comments: null, children: [], relations: [], attachments: [] } : null
     failure = null
+    if (draft) drafts.set(draftId(current), draft)
     startButton.reset()
+    onChange()
     draw()
     el.scrollIntoView({ block: 'start' })
     try {
@@ -70,6 +79,7 @@ export function createIssuePage({ onBack = null } = {}) {
     current = null
     openFolds.clear()
     startButton.show(null)
+    onChange()
   }
 
   // Another issue may have been opened before the answer to a change came. It stays.
@@ -157,7 +167,14 @@ export function createIssuePage({ onBack = null } = {}) {
     }
     parts.push(commentsPart(d))
 
+    const before = el.querySelector('#comment')
+    const cursor = before && before === document.activeElement ? [before.selectionStart, before.selectionEnd] : null
     el.replaceChildren(h('div', { class: 'detail' }, crumbs, h('h2', { class: 'd-title', text: issue.title }), props, startButton.el, parts))
+    const comment = el.querySelector('#comment')
+    if (comment.value) fitComment(comment)
+    if (!cursor) return
+    comment.focus({ preventScroll: true })
+    comment.setSelectionRange(...cursor)
   }
 
   function miniRow(target, kind, workspace) {
@@ -172,6 +189,11 @@ export function createIssuePage({ onBack = null } = {}) {
     )
   }
 
+  function fitComment(textarea) {
+    textarea.style.height = 'auto'
+    textarea.style.height = `${Math.min(220, textarea.scrollHeight)}px`
+  }
+
   function commentsPart(d) {
     const comments = d.comments ?? []
     const top = comments.filter((c) => !c.parentId || !comments.some((x) => x.id === c.parentId))
@@ -184,26 +206,33 @@ export function createIssuePage({ onBack = null } = {}) {
         h('div', { style: 'min-width:0' }, h('div', { class: 'who' }, h('b', { text: c.user?.name ?? 'Someone' }), h('time', { text: ago(c.createdAt), title: c.createdAt })), h('div', { class: 'md' }, formattedText(c.body, { openFolds, place: c.id, cutShort: c.truncated })))
       )
     const textarea = h('textarea', { id: 'comment', placeholder: 'Leave a comment…', rows: '3', 'aria-label': 'Comment' })
-    const send = h('button', { class: 'btn primary', disabled: true }, 'Comment')
+    const target = { ...current }
+    textarea.value = drafts.get(draftId(target)) ?? ''
+    textarea.disabled = sending.has(draftId(target))
+    const send = h('button', { class: 'btn primary', disabled: textarea.disabled || !textarea.value.trim() }, 'Comment')
     textarea.addEventListener('input', () => {
       send.disabled = !textarea.value.trim()
-      textarea.style.height = 'auto'
-      textarea.style.height = `${Math.min(220, textarea.scrollHeight)}px`
+      drafts.set(draftId(target), textarea.value)
+      fitComment(textarea)
+      onChange()
     })
     const submit = async () => {
       const body = textarea.value.trim()
       if (!body || send.disabled) return
       send.disabled = true
       textarea.disabled = true
+      sending.add(draftId(target))
       try {
-        const target = current
         const commented = await request('issue.comment', { ...target, body })
         toast('Comment added')
+        sending.delete(draftId(target))
+        drafts.delete(draftId(target))
+        onChange()
         if (showIfOpen(commented, target)) el.scrollIntoView({ block: 'end' })
       } catch (error) {
         toast(error.message, true)
-        send.disabled = false
-        textarea.disabled = false
+        sending.delete(draftId(target))
+        if (current && draftId(current) === draftId(target)) draw()
       }
     }
     send.addEventListener('click', submit)
@@ -273,5 +302,5 @@ export function createIssuePage({ onBack = null } = {}) {
     else if (e.key === 'Backspace') onBack?.()
   }
 
-  return { el, open, refresh, close, draw, key }
+  return { el, open, refresh, close, draw, key, place }
 }

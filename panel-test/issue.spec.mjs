@@ -160,6 +160,24 @@ test('a new comment is scrolled into view', async ({ panel }) => {
   await expect.poll(() => panel.main.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(1)
 })
 
+test('a comment on its way cannot be sent again, also when the issue is drawn again', async ({ panel }) => {
+  const release = panel.hold('issue.comment')
+  await panel.open()
+  await panel.openIssue('ENG-1')
+  await panel.comment.fill('Made-up comment')
+  await panel.comment.press('Control+Enter')
+  const asked = panel.inputs('issue.get').length
+  await panel.button('Refresh').click()
+  await expect.poll(() => panel.inputs('issue.get').length).toBeGreaterThan(asked)
+  await panel.answered('issue.get')
+  await expect(panel.comment).toBeDisabled()
+  await expect(panel.main.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled()
+  release()
+  await expect(panel.comment).toHaveValue('')
+  await expect(panel.comment).toBeEnabled()
+  expect(panel.inputs('issue.comment')).toHaveLength(1)
+})
+
 test('a comment that fails is kept to try again', async ({ panel }) => {
   panel.fail('issue.comment', 'The line is down.')
   await panel.open()

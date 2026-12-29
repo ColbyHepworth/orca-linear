@@ -194,6 +194,29 @@ export function createCliBackend({ run, now = Date.now }) {
       return normalizeDetail(await run(args))
     },
 
+    // What blocks one issue, and its sub-issues. Neither a blocker's status nor the parent comes with it.
+    async waitsOf(ws, key) {
+      const result = await run(['linear', 'issue', checkKey(key), '--children', '--relations', '--depth', '1', '--workspace', checkId(ws, 'workspace')])
+      const more = (section) => Boolean(section?.hasMore || section?.mayHaveMore || section?.capReached)
+      const { children, relations } = result.meta?.sections ?? {}
+      return {
+        blockedBy: (result.relations ?? []).filter((r) => r.relationship === 'blockedBy').map((r) => ({ key: r.relatedIssue?.identifier ?? null, title: r.relatedIssue?.title ?? '' })),
+        children: (result.children ?? []).map((c) => ({ key: c.identifier, type: c.state?.type ?? null })),
+        more: { relations: more(relations), children: more(children) }
+      }
+    },
+
+    // The keys of my issues that have no parent.
+    async topLevel(ws) {
+      const result = await run(['linear', 'list-issues', '--assignee', 'me', '--parent-id', 'null', '--workspace', checkId(ws, 'workspace')])
+      return (result.issues ?? []).map((row) => row.identifier)
+    },
+
+    async typeOf(ws, key) {
+      const result = await run(['linear', 'issue', checkKey(key), '--workspace', checkId(ws, 'workspace')])
+      return result.issue?.state?.type ?? null
+    },
+
     async teamMeta(ws, teamKey) {
       if (typeof teamKey !== 'string' || !/^[A-Za-z0-9]{1,10}$/.test(teamKey)) throw bad('Expected a team key.')
       const base = ['--team', teamKey, '--workspace', checkId(ws, 'workspace')]

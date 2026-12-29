@@ -12,6 +12,9 @@ export const ENDPOINT = 'https://api.linear.app/graphql'
 const TIMEOUT_MS = 20_000
 const PAGE = 50
 const MAX_PAGES = 5
+// Smaller pages, since Linear limits how much one question may ask for.
+const WAITS_PAGE = 25
+const WAITS_PAGES = 20
 const ID = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/
 const DAY = 86_400_000
 
@@ -140,16 +143,16 @@ export function createApiBackend({ keys, gql, now = Date.now, completedDays = ()
   const workspaceOf = async (ws) => (await keys.list()).find((w) => w.id === ws) ?? { id: ws, name: ws }
   const call = async (ws, query, variables) => gql(await keyFor(ws), query, variables)
 
-  const pages = async (ws, query, variables, pick) => {
+  const pages = async (ws, query, variables, pick, most = MAX_PAGES) => {
     const nodes = []
     let after = null
     let partial = false
-    for (let page = 0; page < MAX_PAGES; page++) {
+    for (let page = 0; page < most; page++) {
       const connection = pick(await call(ws, query, { ...variables, after }))
       nodes.push(...(connection?.nodes ?? []))
       if (!connection?.pageInfo?.hasNextPage) return { nodes, partial }
       after = connection.pageInfo.endCursor
-      partial = page === MAX_PAGES - 1
+      partial = page === most - 1
     }
     return { nodes, partial }
   }
@@ -221,6 +224,30 @@ export function createApiBackend({ keys, gql, now = Date.now, completedDays = ()
         attachments: (node.attachments?.nodes ?? []).map((a) => ({ id: a.id, title: a.title ?? a.url, subtitle: a.subtitle ?? null, url: a.url, source: a.sourceType ?? null, createdAt: a.createdAt ?? null })),
         more: { comments: Boolean(node.comments?.pageInfo?.hasNextPage), children: Boolean(node.children?.pageInfo?.hasNextPage) }
       }
+    },
+
+    // What blocks each of my open issues, by key, with the status of every blocker and the parent.
+    async waits(ws) {
+      const blockers = 'inverseRelations(first: 20) { nodes { type issue { identifier title state { type } } } pageInfo { hasNextPage } }'
+      const { nodes, partial } = await pages(
+        ws,
+        `query($filter: IssueFilter, $children: IssueFilter, $after: String) { issues(filter: $filter, first: ${WAITS_PAGE}, after: $after) { nodes {
+          identifier ${blockers}
+          parent { identifier title state { type } ${blockers} }
+          children(first: 1, filter: $children) { nodes { identifier } }
+        } pageInfo { hasNextPage endCursor } } }`,
+        { filter: { assignee: { isMe: { eq: true } }, state: { type: { nin: DONE_TYPES } } }, children: { state: { type: { nin: DONE_TYPES } } } },
+        (data) => data.issues,
+        WAITS_PAGES
+      )
+      if (partial) throw new LinearError('error', 'There are too many open issues to check what blocks them.')
+      const facts = (node) => ({
+        blockedBy: (node.inverseRelations?.nodes ?? []).filter((r) => r.type === 'blocks').map((r) => ({ key: r.issue?.identifier ?? null, title: r.issue?.title ?? '', type: r.issue?.state?.type ?? null })),
+        more: { relations: Boolean(node.inverseRelations?.pageInfo?.hasNextPage) }
+      })
+      return new Map(
+        nodes.map((n) => [n.identifier, { ...facts(n), children: null, openChildren: Boolean(n.children?.nodes?.length), parent: n.parent ? { key: n.parent.identifier, title: n.parent.title ?? '', type: n.parent.state?.type ?? null, ...facts(n.parent) } : null }])
+      )
     },
 
     async teamMeta(ws, teamKey) {

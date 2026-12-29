@@ -118,7 +118,7 @@ test('the list’s other keys: views, search, refresh and Linear', async ({ pane
   await expect.poll(() => panel.opened).toEqual(['https://linear.app/acme/issue/eng-1'])
   await press(panel, 'r')
   await expect.poll(() => panel.inputs('issues.list').at(-1).force).toBe(true)
-  await press(panel, '3')
+  await press(panel, '4')
   await expect(panel.tab('Backlog')).toHaveAttribute('aria-selected', 'true')
   await press(panel, '1')
   await expect(panel.tab('My issues')).toHaveAttribute('aria-selected', 'true')

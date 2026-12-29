@@ -1,24 +1,29 @@
 // The list of issues: its views, filters and search, and the row that is selected. It keeps its own
 // data and draws in `el`, wherever a page puts that. `controls` are the pieces that go around it.
 import { DONE_TYPES, dueState, groupIssues, isOpen, matchesText } from '../src/model.mjs'
+import { waitingLine } from '../src/waiting.mjs'
 import { glyph, h, toast } from './dom.mjs'
 import { cycleLabel, dueLabel, hue } from './format.mjs'
 import { ICONS, color, priorityGlyph, statusGlyph } from './glyphs.mjs'
 import { isHidden, loadHidden, setHidden } from './hidden-parts.mjs'
-import { allTeams, avatar, focus, focusKey, learnStatuses, loadTeams, onLinearChange, recallStatuses, statusProgress, statusesOf, teamById, teamOfKey, workspaceName, workspaces } from './linear-data.mjs'
+import { allTeams, avatar, focus, focusKey, learnStatuses, loadTeams, onLinearChange, recallStatuses, statusProgress, statusesOf, teamById, teamMeta, teamOfKey, workspaceName, workspaces } from './linear-data.mjs'
 import { openMenu } from './menu.mjs'
 import { openExternal, request } from './orca-bridge.mjs'
 
 const VIEWS = [
   { id: 'mine', label: 'My issues' },
+  { id: 'ready', label: 'Ready' },
   { id: 'cycle', label: 'Cycle' },
   { id: 'backlog', label: 'Backlog' },
   { id: 'created', label: 'Created' },
   { id: 'triage', label: 'Triage' }
 ]
-// These show one status each, so hiding a status leaves them alone.
-const ONE_STATUS = ['backlog', 'triage']
+// Hiding a status leaves these alone: Backlog and Triage show one status each, and Ready has everything that can start.
+const SHOWS_ALL = ['ready', 'backlog', 'triage']
 const DEFAULT_UI = { workspace: 'all', view: 'mine', team: null, project: null, collapsed: {} }
+
+// Two workspaces can have the same key.
+const idOf = (issue) => `${issue.workspace?.id}|${issue.key}`
 
 const ALL_COLORS = 'linear-gradient(135deg,#5e6ad2,#26b5ce)'
 const teamColor = (team) => color(team.color, hue(team.name))
@@ -55,8 +60,9 @@ function cycleCard(issues) {
 }
 
 // `onOpen` gets the issue to show, `onSettings` is for a list that needs a connection first, and
-// `onChange` says that `status()` may have changed.
-export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
+// `storageKey` is where the view and the filters stay. `onChange` says that `status()` may have changed,
+// `onScroll` that `cardsPlace()` has, and `onTop` that another list starts at its top.
+export function createIssueList({ onOpen, onSettings, onChange = () => {}, onScroll = () => {}, onTop = () => {}, storageKey = 'ui' }) {
   const el = h('div')
   const search = h('input', { type: 'text', placeholder: 'Filter issues', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Filter issues' })
   const projectChip = h('button', { class: 'chip', 'aria-haspopup': 'menu', onclick: () => projectMenu(projectChip) })
@@ -81,10 +87,12 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
     selected: -1
   }
 
+  // Ready is kept apart from the view: an older version of the plugin doesn't know it.
+  const uiToSave = () => (state.ui.view === 'ready' ? { ...state.ui, view: 'mine', ready: true } : state.ui)
   let saveTimer = null
   function saveUi() {
     clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => orca.storage.set('ui', state.ui).catch(() => {}), 300)
+    saveTimer = setTimeout(() => orca.storage.set(storageKey, uiToSave()).catch(() => {}), 300)
   }
 
   const teamsHere = () => allTeams().filter((t) => state.ui.workspace === 'all' || t.workspaceId === state.ui.workspace)
@@ -114,6 +122,7 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
       const result = await request('issues.list', { view: state.ui.view, workspace: state.ui.workspace, team: state.ui.team, project: state.ui.project, force })
       if (seq !== listSeq) return
       state.list = result
+      if (!result.stale) for (const [id, move] of moved) if (move.done) moved.delete(id)
       state.listError = null
       state.refreshing = Boolean(result.stale)
     } catch (error) {
@@ -211,12 +220,129 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
   // ---------- rows ----------
   function visibleIssues() {
     if (state.search) return state.search.issues
-    return (state.list?.issues ?? []).filter((i) => matchesText(i, state.text))
+    return (state.list?.issues ?? []).filter((i) => matchesText(i, state.text)).map((i) => (moved.has(idOf(i)) ? { ...i, state: moved.get(idOf(i)).state } : i))
   }
 
   let rowIssues = []
+  // As cards, each status is a column. `columns` has the indexes of the issues in each open one, and
+  // `cardsAt` how far the board and its columns are scrolled, which a new drawing would lose.
+  let cards = false
+  let columns = []
+  let cardsAt = { left: 0, tops: {} }
+
+  function setCards(on) {
+    if (cards === on) return
+    cards = on
+    drawRows()
+  }
+
+  // A card that is dragged to another column gets that column's status. It moves at once, and `moved`
+  // keeps it there until a list that was read after the change arrives.
+  const moved = new Map()
+  let dragged = null
+  let drawWaits = false
+
+  function endDrag() {
+    dragged = null
+    if (drawWaits) drawRows()
+  }
+
+  async function moveTo(group, issue) {
+    const move = { state: { name: group.name, type: group.type, color: group.color }, done: false }
+    const show = () => {
+      drawRows()
+      select(rowIssues.findIndex((i) => idOf(i) === idOf(issue)))
+    }
+    moved.set(idOf(issue), move)
+    show()
+    try {
+      const team = issue.team?.key
+      const { states } = await teamMeta(issue.workspace.id, team)
+      const status = states.find((s) => s.name.toLowerCase() === group.name.toLowerCase())
+      if (!status) throw new Error(`${issue.team?.name ?? team} has no status called ${group.name}.`)
+      await request('issue.update', { workspace: issue.workspace.id, key: issue.key, team, change: { state: status.name } })
+      toast(`${issue.key}: Status set to ${status.name}`)
+    } catch (error) {
+      if (moved.get(idOf(issue)) === move) {
+        moved.delete(idOf(issue))
+        show()
+      }
+      toast(`${issue.key} was not moved. ${error.message}`, true)
+    }
+    move.done = true
+  }
+
+  // What makes a column take a card from another one.
+  function dropZone(group) {
+    const takes = () => dragged && dragged.group !== group.id
+    return {
+      ondragover: (e) => {
+        if (!takes()) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+        e.currentTarget.classList.add('over')
+      },
+      ondragleave: (e) => e.currentTarget.contains(e.relatedTarget) || e.currentTarget.classList.remove('over'),
+      ondrop: (e) => {
+        if (!takes()) return
+        e.preventDefault()
+        e.currentTarget.classList.remove('over')
+        const { issue } = dragged
+        endDrag()
+        moveTo(group, issue)
+      }
+    }
+  }
+
+  function card(issue, group) {
+    const el = issueRow(issue, group)
+    el.draggable = true
+    el.addEventListener('dragstart', (e) => {
+      dragged = { issue, group: group.id }
+      e.dataTransfer.effectAllowed = 'move'
+      e.dataTransfer.setData('text/plain', issue.key)
+      el.classList.add('dragged')
+    })
+    el.addEventListener('dragend', () => {
+      el.classList.remove('dragged')
+      endDrag()
+    })
+    return el
+  }
+
+  function column(group, collapsed) {
+    const from = rowIssues.length
+    const stack = collapsed ? null : h('div', { class: 'stack', 'data-group': group.id }, group.issues.map((issue) => card(issue, group)))
+    if (group.issues.length && stack) columns.push(group.issues.map((_, i) => from + i))
+    return h('section', { class: `column${collapsed ? ' shut' : ''}`, 'aria-label': group.name, ...dropZone(group) }, groupHead(group, collapsed), stack)
+  }
+
+  // Puts the cards back where they were, or at `place`.
+  function scrollCards(place) {
+    if (place) cardsAt = place
+    const board = el.querySelector('.board')
+    if (!board) return
+    board.scrollLeft = cardsAt.left
+    for (const stack of board.querySelectorAll('.stack')) stack.scrollTop = cardsAt.tops[stack.dataset.group] ?? 0
+  }
+  el.addEventListener(
+    'scroll',
+    ({ target }) => {
+      if (!target.isConnected || !target.offsetParent) return
+      if (target.matches('.board')) cardsAt.left = target.scrollLeft
+      else if (target.matches('.stack')) cardsAt.tops[target.dataset.group] = target.scrollTop
+      onScroll()
+    },
+    true
+  )
+
   function drawRows() {
+    // A drag ends when its card is replaced.
+    drawWaits = Boolean(dragged)
+    if (drawWaits) return
     rowIssues = []
+    columns = []
+    el.classList.remove('cards')
     const nodes = []
 
     if (state.loading && !state.list) {
@@ -232,6 +358,7 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
     if (state.list?.partial) nodes.push(h('div', { class: 'notice', text: 'Linear sent part of this list. Narrow it with a team or project to see the rest.' }))
 
     const issues = visibleIssues()
+    if (state.ui.view === 'ready' && !state.search) nodes.push(...readyNotices())
     if (state.ui.view === 'cycle' && !state.search && state.list?.issues?.length) nodes.push(cycleCard(state.list.issues))
     if (state.search) {
       nodes.push(groupHead({ id: 'search', name: `Results for “${state.search.text}”`, type: 'unstarted', issues }, false, true))
@@ -239,9 +366,14 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
       if (!issues.length) nodes.push(h('div', { class: 'empty' }, h('p', { text: 'Nothing in Linear matches that.' })))
     } else {
       const groups = groupByStatus(issues, state.ui.view === 'mine' && !state.text.trim() ? alwaysShown() : [])
-      const hides = (group) => !ONE_STATUS.includes(state.ui.view) && isHidden('statuses', group.id)
-      for (const group of groups.filter((g) => !hides(g))) {
-        const collapsed = state.ui.collapsed[group.id] ?? group.collapsed
+      const hides = (group) => !SHOWS_ALL.includes(state.ui.view) && isHidden('statuses', group.id)
+      const shown = groups.filter((g) => !hides(g))
+      const shut = (group) => state.ui.collapsed[group.id] ?? group.collapsed
+      if (cards && shown.length) {
+        el.classList.add('cards')
+        nodes.push(h('div', { class: 'board' }, shown.map((group) => column(group, group.issues.length > 0 && shut(group)))))
+      } else for (const group of shown) {
+        const collapsed = shut(group)
         nodes.push(groupHead(group, collapsed))
         if (!collapsed) for (const issue of group.issues) nodes.push(issueRow(issue, group))
       }
@@ -250,6 +382,7 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
       if (issues.length && state.text.trim()) nodes.push(h('button', { class: 'more-row', onclick: runSearch }, glyph(ICONS.search), `Search all of Linear for “${state.text.trim()}”`, h('kbd', { class: 'num', text: '↵', style: 'margin-left:auto;color:var(--subtle)' })))
     }
     el.replaceChildren(...nodes.filter(Boolean))
+    scrollCards()
     if (state.selected >= rowIssues.length) state.selected = rowIssues.length - 1
     markSelected(false)
   }
@@ -285,6 +418,36 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
     )
   }
 
+  const issuesOf = (n) => (n === 1 ? '1 issue' : `${n} issues`)
+  function readyNotices() {
+    const { checking, unknown } = state.list ?? {}
+    return [
+      checking ? h('div', { class: 'notice quiet', text: `Still checking what blocks ${issuesOf(checking)}. Any that can start will show up here.` }) : null,
+      unknown ? h('div', { class: 'notice' }, h('span', { text: `Couldn’t check what blocks ${issuesOf(unknown)}, so ${unknown === 1 ? 'it isn’t' : 'they aren’t'} listed here. ` }), h('button', { class: 'linkish', onclick: () => refresh() }, 'Try again')) : null
+    ].filter(Boolean)
+  }
+
+  function waitsRow({ waiting }) {
+    const line = waitingLine(waiting)
+    if (!line) return null
+    const parent = waiting.parent ? `Its parent, ${waiting.parent.key} ${waiting.parent.title}, waits for:\n` : ''
+    return h(
+      'span',
+      { class: `waits ${line.kind}`, title: parent + waiting.by.map((b) => `${b.key} ${b.title}`).join('\n') },
+      glyph(ICONS.blocked),
+      h('span', { text: line.lead }),
+      line.first ? [h('span', { class: 'num', text: line.first.key }), h('span', { class: 'what', text: line.first.title })] : null,
+      line.end ? h('span', { class: 'end', text: line.end }) : null
+    )
+  }
+
+  // The issue that is open beside the list.
+  let openId = null
+  function showOpen(place) {
+    openId = place && `${place.workspace}|${place.key}`
+    for (const row of el.querySelectorAll('.row')) row.classList.toggle('open', idOf(rowIssues[row.dataset.index]) === openId)
+  }
+
   function issueRow(issue, group) {
     const index = rowIssues.push(issue) - 1
     const due = issue.dueDate && isOpen(issue) ? dueState(issue.dueDate) : null
@@ -301,19 +464,20 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
     return h(
       'button',
       {
-        class: `row${here ? ' here' : ''}${done ? ' done' : ''}`,
+        class: `row${here ? ' here' : ''}${done ? ' done' : ''}${idOf(issue) === openId ? ' open' : ''}`,
         'data-index': index,
         title: here ? `${issue.key} · the issue of this workspace` : issue.key,
         onclick: () => {
-          state.selected = index
+          select(index)
           onOpen(issue)
         }
       },
       glyph(priorityGlyph(issue.priority), 'prio'),
       h('span', { class: 'id', text: issue.key }),
-      glyph(statusGlyph(issue.state?.type, issue.state?.color, statusProgress(issue) || group?.progress)),
+      glyph(statusGlyph(issue.state?.type, issue.state?.color, statusProgress(issue) || group?.progress), 'state'),
       h('span', { class: 'title', text: issue.title }),
       here ? glyph(ICONS.branch, 'here-mark') : avatar(issue.assignee),
+      waitsRow(issue),
       meta.length ? h('span', { class: 'meta' }, meta) : null
     )
   }
@@ -324,12 +488,14 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
     const row = el.querySelector(`.row[data-index="${state.selected}"]`)
     if (!row) return
     row.classList.add('sel')
-    if (scroll) row.scrollIntoView({ block: 'nearest' })
+    if (scroll) row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
 
   function emptyState() {
     if (state.text.trim()) return h('div', { class: 'empty' }, h('h3', { text: 'No issues match' }), h('p', { text: 'Press Enter to search all of Linear instead.' }))
+    if (state.ui.view === 'ready' && (state.list?.checking || state.list?.unknown)) return h('div', { class: 'empty' }, h('h3', { text: 'Nothing is known to be ready yet' }))
     const words = {
+      ready: ['Nothing is ready to start', 'Your issues in Todo and Backlog all wait for something. My issues shows what for.'],
       mine: ['Nothing assigned to you', 'Issues assigned to you in any connected workspace show up here.'],
       cycle: ['Nothing in the current cycle', 'The active cycle of the selected team has no issues.'],
       backlog: ['The backlog is empty', 'Issues in a Backlog state show up here.'],
@@ -362,6 +528,8 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
   // ---------- actions ----------
   // A different list starts at its top.
   function loadFromTop() {
+    onTop()
+    cardsAt = { left: 0, tops: {} }
     loadList()
     el.scrollIntoView({ block: 'start' })
   }
@@ -488,8 +656,22 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
     markSelected()
   }
 
+  // Among cards, up and down stay in the column, and left and right go to the one beside it.
+  function cardKey(e) {
+    const [across, down] = { ArrowLeft: [-1, 0], h: [-1, 0], ArrowRight: [1, 0], l: [1, 0], ArrowUp: [0, -1], k: [0, -1], ArrowDown: [0, 1], j: [0, 1] }[e.key] ?? []
+    if (across === undefined || !columns.length) return false
+    e.preventDefault()
+    const at = columns.findIndex((c) => c.includes(state.selected))
+    if (at < 0) return select(columns[0][0]), true
+    const next = columns[at + across] ?? columns[at]
+    const place = columns[at].indexOf(state.selected) + down
+    select(next[Math.max(0, Math.min(next.length - 1, place))])
+    return true
+  }
+
   function key(e) {
     const issue = rowIssues[state.selected]
+    if (cardKey(e)) return
     if (e.key === 'j' || e.key === 'ArrowDown') state.selected = Math.min(rowIssues.length - 1, state.selected + 1)
     else if (e.key === 'k' || e.key === 'ArrowUp') state.selected = Math.max(0, state.selected - 1)
     else if (e.key === 'Enter' && issue) return onOpen(issue)
@@ -497,7 +679,7 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
     else if (e.key === 'o' && issue?.url) return openExternal(issue.url)
     else if (e.key === '/') return e.preventDefault(), search.focus()
     else if (e.key === 'r') return refresh()
-    else if (/^[1-5]$/.test(e.key)) {
+    else if (/^[1-6]$/.test(e.key)) {
       const view = viewsShown()[Number(e.key) - 1]
       return view && setView(view.id)
     } else return
@@ -528,12 +710,16 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
 
   const refresh = () => loadList({ quiet: true, force: true })
 
-  const status = () => ({ loading: state.loading, refreshing: state.refreshing, at: state.list?.at, partial: state.list?.partial, errors: state.list?.errors ?? [] })
+  const status = () => ({ loading: state.loading, refreshing: state.refreshing, at: state.list?.at, partial: state.list?.partial, errors: state.list?.errors ?? [], checking: Boolean(state.list?.checking || state.list?.issues.some((i) => i.waiting?.state === 'checking')), text: state.text })
 
   // Shows the view and the filters of last time, before anything is loaded.
   async function restore() {
-    const saved = await orca.storage.get('ui').catch(() => null)
-    if (saved && typeof saved === 'object') state.ui = { ...DEFAULT_UI, ...saved, collapsed: { ...(saved.collapsed ?? {}) } }
+    const saved = await orca.storage.get(storageKey).catch(() => null)
+    if (saved && typeof saved === 'object') {
+      const { ready, ...ui } = saved
+      state.ui = { ...DEFAULT_UI, ...ui, collapsed: { ...(ui.collapsed ?? {}) } }
+      if (ready) state.ui.view = 'ready'
+    }
     await Promise.all([loadHidden(), recallStatuses()])
     if (!viewsShown().some((v) => v.id === state.ui.view)) state.ui.view = viewsShown()[0].id
     draw()
@@ -561,5 +747,5 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
     }
   }
 
-  return { el, controls, restore, start, draw, refresh, select, key, status }
+  return { el, controls, restore, start, draw, refresh, select, showOpen, setCards, scrollCards, cardsPlace: () => cardsAt, key, status }
 }

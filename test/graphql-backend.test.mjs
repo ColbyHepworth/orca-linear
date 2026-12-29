@@ -124,3 +124,24 @@ test('API keys: checked against Linear, stored per workspace in secrets', async 
   assert.equal(secrets.values['apiKey:org-1'], undefined)
   assert.deepEqual(await keys.list(), [])
 })
+
+test('reads what blocks every open issue at once', async () => {
+  const inverse = (relations, more = false) => ({ nodes: relations.map(([type, identifier, state]) => ({ type, issue: { identifier, title: `Title of ${identifier}`, state: { type: state } } })), pageInfo: { hasNextPage: more } })
+  const { api, backend } = setup(() => ({
+    data: {
+      issues: {
+        nodes: [
+          { identifier: 'ENG-1', inverseRelations: inverse([['blocks', 'ENG-9', 'started'], ['related', 'ENG-8', 'started']]), parent: null, children: { nodes: [{ identifier: 'ENG-2' }] } },
+          { identifier: 'ENG-2', inverseRelations: inverse([], true), parent: { identifier: 'ENG-1', title: 'Parent', state: { type: 'unstarted' }, inverseRelations: inverse([['blocks', 'ENG-9', 'started']]) }, children: { nodes: [] } }
+        ],
+        pageInfo: { hasNextPage: false }
+      }
+    }
+  }))
+  const nine = { key: 'ENG-9', title: 'Title of ENG-9', type: 'started' }
+  assert.deepEqual([...(await backend.waits('ws-acme'))], [
+    ['ENG-1', { blockedBy: [nine], more: { relations: false }, children: null, openChildren: true, parent: null }],
+    ['ENG-2', { blockedBy: [], more: { relations: true }, children: null, openChildren: false, parent: { key: 'ENG-1', title: 'Parent', type: 'unstarted', blockedBy: [nine], more: { relations: false } } }]
+  ])
+  assert.deepEqual(api.requests[0].variables.filter, { assignee: { isMe: { eq: true } }, state: { type: { nin: ['completed', 'canceled', 'duplicate'] } } })
+})

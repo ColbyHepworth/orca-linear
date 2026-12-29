@@ -54,7 +54,7 @@ test('when the statuses cannot be read, the list still shows its issues', async 
   await panel.open()
   await panel.shows(MINE)
   await panel.choose.click()
-  await expect(panel.menu.getByRole('menuitemcheckbox')).toHaveText(['My issues', 'Cycle', 'Backlog', 'Created', 'In Progress', 'In Review', 'Todo', 'Backlog', 'Done', 'Canceled'])
+  await expect(panel.menu.getByRole('menuitemcheckbox')).toHaveText(['My issues', 'Ready', 'Cycle', 'Backlog', 'Created', 'In Progress', 'In Review', 'Todo', 'Backlog', 'Done', 'Canceled'])
 })
 
 test('tabs are hidden and brought back in a menu that stays open', async ({ panel }) => {
@@ -63,17 +63,17 @@ test('tabs are hidden and brought back in a menu that stays open', async ({ pane
   await panel.choose.click()
   await panel.box('Cycle').click()
   await panel.box('Created').click()
-  await expect(panel.page.getByRole('tab')).toHaveText(['My issues', 'Backlog'])
+  await expect(panel.page.getByRole('tab')).toHaveText(['My issues', 'Ready', 'Backlog'])
   await expect.poll(() => panel.lastSaved('hidden')).toEqual({ tabs: ['cycle', 'created'], statuses: [] })
   await panel.box('Cycle').click()
   await expect(panel.box('Cycle')).toBeChecked()
-  await expect(panel.page.getByRole('tab')).toHaveText(['My issues', 'Cycle', 'Backlog'])
+  await expect(panel.page.getByRole('tab')).toHaveText(['My issues', 'Ready', 'Cycle', 'Backlog'])
   await press(panel, 'Escape')
   await expect(panel.menu).toBeHidden()
   await expect(panel.choose).toBeFocused()
 
   // The number keys count the tabs that show.
-  await press(panel, '3')
+  await press(panel, '4')
   await expect(panel.tab('Backlog')).toHaveAttribute('aria-selected', 'true')
 })
 
@@ -82,6 +82,8 @@ test('hiding the open tab moves to another, and one tab always stays', async ({ 
   await panel.shows(MINE)
   await panel.choose.click()
   await panel.box('My issues').click()
+  await expect(panel.tab('Ready')).toHaveAttribute('aria-selected', 'true')
+  await panel.box('Ready').click()
   await expect(panel.tab('Cycle')).toHaveAttribute('aria-selected', 'true')
   await panel.box('Cycle').click()
   await panel.box('Created').click()
@@ -126,7 +128,7 @@ test('a tab for one status shows it, also when that status is hidden', async ({ 
 test('opens with what was hidden last time, on a tab that shows', async ({ panel }) => {
   await panel.open({ ui: { view: 'cycle' }, stored: { hidden: { tabs: ['cycle', 'created'], statuses: ['completed:done', 'canceled:canceled'] } } })
   await panel.shows(MINE.slice(0, 4))
-  await expect(panel.page.getByRole('tab')).toHaveText(['My issues', 'Backlog'])
+  await expect(panel.page.getByRole('tab')).toHaveText(['My issues', 'Ready', 'Backlog'])
   await panel.choose.click()
   await expect(panel.box('Cycle')).not.toBeChecked()
   await expect(panel.box('Canceled')).not.toBeChecked()
@@ -137,8 +139,8 @@ test('the menu works from the keyboard', async ({ panel }) => {
   await panel.shows(MINE)
   await panel.choose.focus()
   await press(panel, 'Enter', 'ArrowDown', 'Space')
-  await expect(panel.box('Cycle')).not.toBeChecked()
-  await press(panel, 'j', 'j', 'Enter')
+  await expect(panel.box('Ready')).not.toBeChecked()
+  await press(panel, 'j', 'j', 'j', 'Enter')
   await expect(panel.box('Created')).not.toBeChecked()
   await expect(panel.tab('My issues')).toHaveAttribute('aria-selected', 'true')
 })

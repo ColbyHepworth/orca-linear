@@ -1,6 +1,6 @@
 // Keeps "My issues" across every workspace fresh while the plugin is enabled (the status bar item
 // keeps the worker running), and from each fresh list:
-//   - the status bar item: "3 in progress · 1 urgent", hidden when there is nothing to say;
+//   - the status bar item: "3 in progress · 1 urgent". It always shows, because pressing it opens the tab;
 //   - a desktop notification per open issue newly assigned to me, when `notifyAssigned` is on.
 //     The ids seen last are kept in storage, so a restart does not notify again; the first poll
 //     ever only records.
@@ -26,7 +26,7 @@ export function createPoller({ store, host, settings, storage, log = () => {}, s
     if (key === shown) return
     shown = key
     try {
-      await host.call('statusBar.update', view ? { id: ITEM_ID, visible: true, ...view } : { id: ITEM_ID, visible: false })
+      await host.call('statusBar.update', { id: ITEM_ID, visible: true, ...view })
     } catch (error) {
       log(`status bar: ${error.code ?? error.message}`)
     }
