@@ -76,6 +76,8 @@ export const ICONS = {
   refresh: icon('<path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2.8 V5.3 H10.5"/>'),
   external: icon('<path d="M9 3 H13 V7"/><path d="M13 3 L7.5 8.5"/><path d="M11.5 9.5 V12.5 H3.5 V4.5 H6.5"/>'),
   search: icon('<circle cx="7" cy="7" r="4"/><path d="M10 10 L13 13"/>'),
+  sliders: icon('<path d="M2.5 5 H8 M12 5 H13.5 M2.5 11 H4 M8 11 H13.5"/><circle cx="10" cy="5" r="2"/><circle cx="6" cy="11" r="2"/>'),
+  hidden: icon('<path d="M2 8 C3.6 5.2 5.6 4 8 4 S12.4 5.2 14 8 C12.4 10.8 10.4 12 8 12 S3.6 10.8 2 8 Z"/><path d="M3.5 13 L12.5 3"/>', 12),
   gear: icon('<circle cx="8" cy="8" r="2"/><path d="M8 1.8 V3.4 M8 12.6 V14.2 M1.8 8 H3.4 M12.6 8 H14.2 M3.6 3.6 L4.7 4.7 M11.3 11.3 L12.4 12.4 M3.6 12.4 L4.7 11.3 M11.3 4.7 L12.4 3.6"/>'),
   branch: icon('<circle cx="5" cy="3.5" r="1.5"/><circle cx="5" cy="12.5" r="1.5"/><circle cx="11" cy="5.5" r="1.5"/><path d="M5 5 V11 M11 7 C11 9.5 8 9 5 11"/>', 12),
   project: icon('<path d="M8 1.8 L13.4 4.9 V11.1 L8 14.2 L2.6 11.1 V4.9 Z"/>', 12),

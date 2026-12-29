@@ -43,21 +43,21 @@ const guessPosition = (name) => (/review|qa|test|verify/i.test(name) ? 1 : 0)
 // Groups by workflow state (merging same-named states of different teams), ordered by state type
 // and then the state's position. Completed and canceled work older than `completedDays` is left
 // out; what remains of it is collapsed. `progress` is how far along a started state is (0–1), for
-// the status glyph.
-export function groupIssues(issues, { now = Date.now(), completedDays = 14, positions = {} } = {}) {
+// the status glyph. `always` are the states that get a group even without issues.
+export function groupIssues(issues, { now = Date.now(), completedDays = 14, positions = {}, always = [] } = {}) {
   const cutoff = now - completedDays * DAY
   const groups = new Map()
-  for (const issue of issues) {
-    const type = STATE_TYPES.includes(issue.state?.type) ? issue.state.type : 'unstarted'
-    if (DONE_TYPES.includes(type) && time(issue.updatedAt) < cutoff) continue
-    const name = issue.state?.name || type
+  const groupOf = (state) => {
+    const type = STATE_TYPES.includes(state?.type) ? state.type : 'unstarted'
+    const name = state?.name || type
     const id = `${type}:${name.toLowerCase()}`
-    let group = groups.get(id)
-    if (!group) {
-      group = { id, type, name, color: issue.state?.color ?? null, issues: [], collapsed: DONE_TYPES.includes(type) }
-      groups.set(id, group)
-    }
-    group.issues.push(issue)
+    if (!groups.has(id)) groups.set(id, { id, type, name, color: state?.color ?? null, issues: [], collapsed: DONE_TYPES.includes(type) })
+    return groups.get(id)
+  }
+  for (const state of always) groupOf(state)
+  for (const issue of issues) {
+    if (DONE_TYPES.includes(issue.state?.type) && time(issue.updatedAt) < cutoff) continue
+    groupOf(issue.state).issues.push(issue)
   }
   const position = (g) => (Number.isFinite(positions[g.name]) ? positions[g.name] : guessPosition(g.name) * 1000)
   const list = [...groups.values()].sort(

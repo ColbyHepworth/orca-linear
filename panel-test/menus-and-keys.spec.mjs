@@ -68,10 +68,10 @@ test('Escape closes only the menu and goes back to its button', async ({ panel }
 test('a click elsewhere closes a menu, and another button opens its own', async ({ panel }) => {
   await panel.open()
   await panel.shows(MINE)
-  await panel.chip('Team').click()
+  await panel.team.click()
   await panel.footer.click()
   await expect(panel.menu).toBeHidden()
-  await panel.chip('Team').click()
+  await panel.team.click()
   await panel.chip('Project').click()
   await expect(panel.menu).toHaveCount(1)
   await expect(panel.menu.getByPlaceholder('Find a project…')).toBeFocused()

@@ -24,7 +24,7 @@ const THEMES = {
 
 // Runs in the page before the panel does. Orca rejects a request it cannot deliver; the panel's own
 // handlers never reject.
-function stubOrca({ ui, theme, themes }) {
+function stubOrca({ stored, theme, themes }) {
   const listeners = new Map()
   const on = (name, fn) => {
     listeners.set(name, [...(listeners.get(name) ?? []), fn])
@@ -51,7 +51,7 @@ function stubOrca({ ui, theme, themes }) {
       on
     },
     on,
-    storage: { get: async (key) => (key === 'ui' ? ui : null), set: async (key, value) => void (await record('saved', { [key]: value })) },
+    storage: { get: async (key) => stored[key] ?? null, set: async (key, value) => void (await record('saved', { [key]: value })) },
     shell: { openExternal: async (url) => void (await record('opened', url)) }
   })
   new MutationObserver((_, observer) => {
@@ -82,6 +82,8 @@ export class Panel {
     this.search = page.getByRole('textbox', { name: 'Filter issues' })
     this.toast = page.getByRole('status')
     this.footer = page.locator('footer')
+    this.team = page.locator('.ws')
+    this.choose = page.locator('.tabs').getByRole('button', { name: 'Choose tabs and statuses' })
     this.focusStrip = page.locator('.focus')
 
     const { selector, keys } = this.linear
@@ -114,7 +116,8 @@ export class Panel {
     })
   }
 
-  async open({ ui = null, theme = 'dark', path = 'panel/index.html' } = {}) {
+  // `ui` is the saved view and filters, and `stored` what else is saved.
+  async open({ ui = null, stored = {}, theme = 'dark', path = 'panel/index.html' } = {}) {
     const { page } = this
     await page.route('**/*', async (route) => {
       const { origin, pathname } = new URL(route.request().url())
@@ -125,7 +128,7 @@ export class Panel {
     await page.exposeFunction('panelRequest', (name, input) => this.#request(name, input))
     await page.exposeFunction('panelRecord', (kind, value) => void this[kind].push(value))
     await page.clock.install({ time: NOW })
-    await page.addInitScript(stubOrca, { ui, theme, themes: THEMES })
+    await page.addInitScript(stubOrca, { stored: { ui, ...stored }, theme, themes: THEMES })
     await page.goto(`${ORIGIN}/${path}`)
   }
 
@@ -206,6 +209,20 @@ export class Panel {
 
   item(name) {
     return this.menu.getByRole('menuitem').filter({ has: this.page.getByText(name, { exact: true }) })
+  }
+
+  box(name) {
+    return this.menu.getByRole('menuitemcheckbox', { name, exact: true })
+  }
+
+  async pickTeam(name) {
+    await this.team.click()
+    await this.item(name).click()
+  }
+
+  // What was saved last under one name.
+  lastSaved(key) {
+    return this.saved.findLast((s) => key in s)?.[key]
   }
 
   tab(name) {

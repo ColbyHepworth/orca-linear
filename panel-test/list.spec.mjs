@@ -11,22 +11,30 @@ test('a group opens and closes, and stays that way', async ({ panel }) => {
   await panel.button('Todo').click()
   await panel.button('Done').click()
   await panel.shows([['In Progress 2', 'ENG-1', 'ENG-2'], ['In Review 1', 'ENG-3'], ['Todo 2'], ['Backlog 1', 'LAB-6'], ['Done 1', 'ENG-7'], ['Canceled 1']])
-  await expect.poll(() => panel.saved.at(-1)?.ui.collapsed).toEqual({ 'unstarted:todo': true, 'completed:done': false })
+  await expect.poll(() => panel.lastSaved('ui')?.collapsed).toEqual({ 'unstarted:todo': true, 'completed:done': false })
 })
 
 test('opens on the saved view, filters and closed groups', async ({ panel }) => {
   await panel.open({ ui: { view: 'backlog', workspace: 'ws-acme', team: 'team-eng', project: 'proj-sync', collapsed: { 'backlog:backlog': true } } })
   await panel.shows([['Backlog 1']])
   await expect(panel.tab('Backlog')).toHaveAttribute('aria-selected', 'true')
-  await expect(panel.button('acme')).toBeVisible()
-  await expect(panel.chip('ENG')).toBeVisible()
+  await expect(panel.team).toContainText('Engineering')
   await expect(panel.chip('Offline sync')).toBeVisible()
 })
 
 test('a saved workspace that is gone falls back to all of them', async ({ panel }) => {
   await panel.open({ ui: { workspace: 'ws-gone' } })
   await panel.shows(MINE)
-  await expect(panel.button('All workspaces')).toBeVisible()
+  await expect(panel.team).toContainText('All teams')
+  await panel.team.click()
+  await expect(panel.item('All workspaces').locator('.check')).toBeVisible()
+})
+
+test('a saved team that is gone falls back to all of them', async ({ panel }) => {
+  await panel.open({ ui: { team: 'team-gone', project: 'proj-sync' } })
+  await panel.shows(MINE)
+  await expect(panel.team).toContainText('All teams')
+  await expect.poll(() => panel.lastSaved('ui')).toMatchObject({ team: null, project: null })
 })
 
 test('a row shows labels, project, cycle, estimate and when it is due', async ({ panel }) => {
@@ -46,19 +54,17 @@ test('each view shows its own issues', async ({ panel }) => {
   await panel.shows([['In Progress 1', 'ENG-2'], ['Backlog 1', 'ENG-20']])
   await panel.tab('My issues').click()
   await panel.shows(MINE)
-  await expect.poll(() => panel.saved.at(-1)?.ui.view).toBe('mine')
+  await expect.poll(() => panel.lastSaved('ui')?.view).toBe('mine')
 })
 
 test('triage is offered only for a team that has it', async ({ panel }) => {
   await panel.open()
   await panel.shows(MINE)
   await expect(panel.tab('Triage')).toHaveCount(0)
-  await panel.chip('Team').click()
-  await panel.item('Engineering').click()
+  await panel.pickTeam('Engineering')
   await panel.tab('Triage').click()
   await panel.shows([['Triage 1', 'ENG-22']])
-  await panel.chip('ENG').click()
-  await panel.item('All teams').click()
+  await panel.pickTeam('All teams')
   await expect(panel.tab('Triage')).toHaveAttribute('aria-selected', 'true')
 })
 
@@ -84,27 +90,25 @@ test('the cycle without an API key leads to the settings', async ({ panel }) => 
 
 test('team, project and workspace filters narrow the list', async ({ panel }) => {
   await panel.open()
-  await panel.chip('Team').click()
-  await panel.item('Engineering').click()
+  await panel.pickTeam('Engineering')
   await panel.shows([['In Progress 2', 'ENG-1', 'ENG-2'], ['In Review 1', 'ENG-3'], ['Todo 1', 'ENG-4'], ['Done 1']])
   await panel.chip('Project').click()
   await panel.item('Billing').click()
-  await panel.shows([['Todo 1', 'ENG-4']])
+  await panel.shows([['In Progress 0'], ['Todo 1', 'ENG-4']])
 
-  await panel.button('All workspaces').click()
-  await panel.item('home-lab').click()
-  await panel.shows([['Backlog 1', 'LAB-6']])
-  await expect(panel.chip('Team')).toBeVisible()
+  await panel.pickTeam('home-lab')
+  await panel.shows([['In Progress 0'], ['Todo 0'], ['Backlog 1', 'LAB-6']])
+  await expect(panel.team).toContainText('All teams')
+  await expect(panel.team).toContainText('home-lab')
   await expect(panel.chip('Project')).toBeVisible()
-  await expect.poll(() => panel.saved.at(-1)?.ui).toMatchObject({ workspace: 'ws-home', team: null, project: null })
+  await expect.poll(() => panel.lastSaved('ui')).toMatchObject({ workspace: 'ws-home', team: null, project: null })
 })
 
 test('a team offers only its own projects', async ({ panel }) => {
   await panel.open()
   await panel.shows(MINE)
-  await panel.chip('Team').click()
-  await panel.item('Design').click()
-  await panel.shows([['Todo 1', 'DES-5'], ['Canceled 1']])
+  await panel.pickTeam('Design')
+  await panel.shows([['In Progress 0'], ['Todo 1', 'DES-5'], ['Canceled 1']])
   await panel.chip('Project').click()
   await expect(panel.menu.getByRole('menuitem')).toHaveText(['All projects', 'Billing'])
 })
@@ -295,7 +299,7 @@ test('another view and another filter start at the top', async ({ panel }) => {
   const rows = panel.page.locator('.row')
   const place = () => panel.main.evaluate((el) => el.scrollTop)
   for (const [change, first] of [
-    [async () => (await panel.chip('Team').click(), await panel.item('Engineering').click()), 'ENG-1'],
+    [() => panel.pickTeam('Engineering'), 'ENG-1'],
     [() => panel.tab('Backlog').click(), 'ENG-20']
   ]) {
     await expect(rows).toHaveCount(40)

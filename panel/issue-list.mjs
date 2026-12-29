@@ -4,7 +4,8 @@ import { DONE_TYPES, dueState, groupIssues, isOpen, matchesText } from '../src/m
 import { glyph, h, toast } from './dom.mjs'
 import { cycleLabel, dueLabel, hue } from './format.mjs'
 import { ICONS, color, priorityGlyph, statusGlyph } from './glyphs.mjs'
-import { allTeams, avatar, focus, focusKey, loadTeams, onLinearChange, statusProgress, teamById, teamMeta, teamOfKey, workspaceName, workspaces } from './linear-data.mjs'
+import { isHidden, loadHidden, setHidden } from './hidden-parts.mjs'
+import { allTeams, avatar, focus, focusKey, learnStatuses, loadTeams, onLinearChange, recallStatuses, statusProgress, statusesOf, teamById, teamOfKey, workspaceName, workspaces } from './linear-data.mjs'
 import { openMenu } from './menu.mjs'
 import { openExternal, request } from './orca-bridge.mjs'
 
@@ -15,7 +16,13 @@ const VIEWS = [
   { id: 'created', label: 'Created' },
   { id: 'triage', label: 'Triage' }
 ]
+// These show one status each, so hiding a status leaves them alone.
+const ONE_STATUS = ['backlog', 'triage']
 const DEFAULT_UI = { workspace: 'all', view: 'mine', team: null, project: null, collapsed: {} }
+
+const ALL_COLORS = 'linear-gradient(135deg,#5e6ad2,#26b5ce)'
+const teamColor = (team) => color(team.color, hue(team.name))
+const square = (background, text) => h('span', { class: 'avatar', style: `background:${background};border-radius:4px`, text })
 
 const EMPTY_ART = `<svg width="44" height="44" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="7" y="9" width="30" height="26" rx="5"/><path d="M7 17 H37"/><circle cx="13" cy="25" r="2.5"/><path d="M19 25 H31"/><circle cx="13" cy="30.5" r="1" fill="currentColor"/></svg>`
 
@@ -52,12 +59,13 @@ function cycleCard(issues) {
 export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
   const el = h('div')
   const search = h('input', { type: 'text', placeholder: 'Filter issues', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Filter issues' })
-  const teamChip = h('button', { class: 'chip', 'aria-haspopup': 'menu', onclick: () => teamMenu(teamChip) })
   const projectChip = h('button', { class: 'chip', 'aria-haspopup': 'menu', onclick: () => projectMenu(projectChip) })
+  const tabRow = h('div', { class: 'tab-row', role: 'tablist', 'aria-label': 'Views' })
+  const hideButton = h('button', { class: 'icon-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Choose tabs and statuses', 'aria-label': 'Choose tabs and statuses', svg: ICONS.sliders, onclick: () => hideMenu() })
   const controls = {
-    workspace: h('button', { class: 'ws', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Linear workspace', onclick: () => workspaceMenu(controls.workspace) }),
-    tabs: h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Views' }),
-    filters: h('div', { class: 'filters' }, h('label', { class: 'search' }, h('span', { svg: ICONS.search }), search, h('kbd', { text: '/' })), teamChip, projectChip),
+    team: h('button', { class: 'ws', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Change the team', onclick: () => teamMenu(controls.team) }),
+    tabs: h('div', { class: 'tabs' }, tabRow, hideButton),
+    filters: h('div', { class: 'filters' }, h('label', { class: 'search' }, h('span', { svg: ICONS.search }), search, h('kbd', { text: '/' })), projectChip),
     focus: h('button', { class: 'focus', hidden: true })
   }
 
@@ -72,8 +80,6 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
     search: null,
     selected: -1
   }
-  // Whether a team uses triage, and the order of its statuses, once its filter was used.
-  const teamStates = new Map()
 
   let saveTimer = null
   function saveUi() {
@@ -85,9 +91,13 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
   const triageShown = () => {
     if (state.ui.view === 'triage') return true
     if (allTeams().some((t) => t.triage)) return true
-    return Boolean(teamStates.get(state.ui.team)?.triage)
+    return Boolean(statusesOf(state.ui.team)?.some((s) => s.type === 'triage'))
   }
-  const viewsShown = () => VIEWS.filter((v) => v.id !== 'triage' || triageShown())
+  const viewsOffered = () => VIEWS.filter((v) => v.id !== 'triage' || triageShown())
+  const viewsShown = () => {
+    const views = viewsOffered().filter((v) => !isHidden('tabs', v.id))
+    return views.length ? views : VIEWS.slice(0, 1)
+  }
 
   // ---------- loading ----------
   let listSeq = 0
@@ -115,6 +125,7 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
     state.loading = false
     drawControls()
     drawRows()
+    learnStatuses(teamsInList())
   }
 
   async function loadProjects() {
@@ -125,39 +136,35 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
     }
   }
 
-  async function loadTeamMetaForFilter() {
-    const team = teamById(state.ui.team)
-    if (!team) return
-    try {
-      const meta = await teamMeta(team.workspaceId, team.key)
-      teamStates.set(team.id, { triage: meta.states.some((s) => s.type === 'triage'), positions: Object.fromEntries(meta.states.map((s) => [s.name, s.position])) })
-      drawControls()
-      drawRows()
-    } catch {
-      // The list still works without positions.
-    }
+  // The teams whose statuses the list can have: the selected one, else those of its issues.
+  function teamsInList() {
+    if (state.ui.team) return [teamById(state.ui.team)].filter(Boolean)
+    const found = new Map((state.list?.issues ?? []).filter((i) => i.team?.id && i.workspace?.id).map((i) => [i.team.id, { id: i.team.id, key: i.team.key, workspaceId: i.workspace.id }]))
+    return found.size ? [...found.values()] : teamsHere().slice(0, 1)
   }
+
+  // An empty status is in no issue, so it has to come from the teams.
+  const knownStatuses = () => teamsInList().flatMap((t) => statusesOf(t.id) ?? [])
+  // Where work starts and where it goes next: each team's first status of both kinds.
+  const alwaysShown = () => teamsInList().flatMap((t) => ['started', 'unstarted'].map((type) => statusesOf(t.id)?.find((s) => s.type === type)).filter(Boolean))
 
   // ---------- controls ----------
   function drawControls() {
-    const ws = state.ui.workspace
-    const name = workspaceName(ws)
-    controls.workspace.replaceChildren(
-      h('span', { class: 'mark', style: `background:${ws === 'all' ? 'linear-gradient(135deg,#5e6ad2,#26b5ce)' : hue(name)}`, text: ws === 'all' ? '∗' : name[0]?.toUpperCase() ?? '?' }),
-      h('span', { class: 'name', text: name }),
+    const team = teamById(state.ui.team)
+    const where = !state.ui.team && state.ui.workspace !== 'all' && workspaces().length > 1 ? workspaceName(state.ui.workspace) : null
+    controls.team.replaceChildren(...[
+      h('span', { class: 'mark', style: `background:${team ? teamColor(team) : ALL_COLORS}`, text: team ? team.key[0] : '∗' }),
+      h('span', { class: 'name', text: team ? team.name : state.ui.team ? 'Team' : 'All teams' }),
+      where ? h('span', { class: 'where', text: where }) : null,
       glyph(ICONS.chevronDown)
-    )
+    ].filter(Boolean))
 
-    controls.tabs.replaceChildren(
+    tabRow.replaceChildren(
       ...viewsShown().map((v) =>
         h('button', { class: 'tab', role: 'tab', 'aria-selected': String(state.ui.view === v.id), text: v.label, onclick: () => setView(v.id) })
       )
     )
 
-    const team = teamById(state.ui.team)
-    teamChip.classList.toggle('on', Boolean(team))
-    teamChip.replaceChildren(h('span', { text: team ? team.key : 'Team' }), glyph(ICONS.chevronDown))
-    teamChip.title = team ? `Team: ${team.name}` : 'Filter by team'
     const project = state.projects.find((p) => p.id === state.ui.project)
     projectChip.classList.toggle('on', Boolean(project))
     projectChip.replaceChildren(h('span', { text: project ? project.name : 'Project' }), glyph(ICONS.chevronDown))
@@ -230,24 +237,34 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
       nodes.push(groupHead({ id: 'search', name: `Results for “${state.search.text}”`, type: 'unstarted', issues }, false, true))
       for (const issue of issues) nodes.push(issueRow(issue))
       if (!issues.length) nodes.push(h('div', { class: 'empty' }, h('p', { text: 'Nothing in Linear matches that.' })))
-    } else if (!issues.length) {
-      nodes.push(emptyState())
     } else {
-      const groups = groupIssues(issues, { completedDays: 3650, positions: teamStates.get(state.ui.team)?.positions ?? {} })
-      for (const group of groups) {
+      const groups = groupByStatus(issues, state.ui.view === 'mine' && !state.text.trim() ? alwaysShown() : [])
+      const hides = (group) => !ONE_STATUS.includes(state.ui.view) && isHidden('statuses', group.id)
+      for (const group of groups.filter((g) => !hides(g))) {
         const collapsed = state.ui.collapsed[group.id] ?? group.collapsed
         nodes.push(groupHead(group, collapsed))
         if (!collapsed) for (const issue of group.issues) nodes.push(issueRow(issue, group))
       }
-      if (state.text.trim()) nodes.push(h('button', { class: 'more-row', onclick: runSearch }, glyph(ICONS.search), `Search all of Linear for “${state.text.trim()}”`, h('kbd', { class: 'num', text: '↵', style: 'margin-left:auto;color:var(--subtle)' })))
+      if (!issues.length) nodes.push(emptyState())
+      nodes.push(hiddenLine(groups.filter((g) => hides(g) && g.issues.length)))
+      if (issues.length && state.text.trim()) nodes.push(h('button', { class: 'more-row', onclick: runSearch }, glyph(ICONS.search), `Search all of Linear for “${state.text.trim()}”`, h('kbd', { class: 'num', text: '↵', style: 'margin-left:auto;color:var(--subtle)' })))
     }
-    el.replaceChildren(...nodes)
+    el.replaceChildren(...nodes.filter(Boolean))
     if (state.selected >= rowIssues.length) state.selected = rowIssues.length - 1
     markSelected(false)
   }
 
+  const groupByStatus = (issues, always) => groupIssues(issues, { completedDays: 3650, positions: Object.fromEntries((statusesOf(state.ui.team) ?? []).map((s) => [s.name, s.position])), always })
+
+  function hiddenLine(groups) {
+    const count = groups.reduce((n, g) => n + g.issues.length, 0)
+    if (!count) return null
+    return h('button', { class: 'more-row', title: 'Choose tabs and statuses', onclick: () => hideMenu() }, glyph(ICONS.hidden), `${count} ${count === 1 ? 'issue' : 'issues'} hidden in ${groups.map((g) => g.name).join(', ')}`)
+  }
+
   function groupHead(group, collapsed, flat = false) {
     const progress = group.type === 'started' ? group.progress : group.type === 'completed' ? 1 : 0
+    if (!group.issues.length && !flat) return h('div', { class: 'group-head zero' }, glyph(ICONS.chevronDown, 'chev'), glyph(statusGlyph(group.type, group.color, progress)), h('span', { text: group.name }), h('span', { class: 'count num', text: '0' }))
     return h(
       'button',
       {
@@ -372,7 +389,6 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
     saveUi()
     drawControls()
     loadFromTop()
-    if (patch.team) loadTeamMetaForFilter()
   }
 
   async function runSearch() {
@@ -401,25 +417,44 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
   }
 
   // ---------- menus ----------
-  function workspaceMenu(anchor) {
-    const items = [{ value: 'all', label: 'All workspaces', selected: state.ui.workspace === 'all', icon: h('span', { class: 'avatar', style: 'background:linear-gradient(135deg,#5e6ad2,#26b5ce);border-radius:4px', text: '∗' }) }]
-    for (const w of workspaces()) items.push({ value: w.id, label: w.name, hint: w.backend === 'api' ? 'API' : '', selected: state.ui.workspace === w.id, icon: h('span', { class: 'avatar', style: `background:${hue(w.name)};border-radius:4px`, text: w.name[0]?.toUpperCase() ?? '?' }) })
-    openMenu(anchor, items, async (value) => {
-      const team = teamById(state.ui.team)
-      const patch = { workspace: value }
-      if (team && value !== 'all' && team.workspaceId !== value) patch.team = null
-      patch.project = null
-      state.ui.workspace = value
-      await loadProjects()
-      setFilter(patch)
-    })
+  function teamMenu(anchor) {
+    const several = workspaces().length > 1
+    const items = [{ value: { team: null }, label: 'All teams', selected: !state.ui.team, icon: square(ALL_COLORS, '∗') }]
+    for (const t of teamsHere()) items.push({ value: { team: t.id }, label: t.name, hint: several && state.ui.workspace === 'all' ? `${t.key} · ${t.workspaceName ?? ''}` : t.key, selected: state.ui.team === t.id, icon: square(teamColor(t), t.key[0]) })
+    if (several) {
+      items.unshift({ head: true, label: 'Team' })
+      items.push({ head: true, label: 'Workspace' }, { value: { workspace: 'all' }, label: 'All workspaces', selected: state.ui.workspace === 'all', icon: square(ALL_COLORS, '∗') })
+      for (const w of workspaces()) items.push({ value: { workspace: w.id }, label: w.name, hint: w.backend === 'api' ? 'API' : '', selected: state.ui.workspace === w.id, icon: square(hue(w.name), w.name[0]?.toUpperCase() ?? '?') })
+    }
+    openMenu(anchor, items, ({ team, workspace }) => (workspace ? setWorkspace(workspace) : setFilter({ team, project: null })), { filter: teamsHere().length > 7, placeholder: 'Find a team…' })
   }
 
-  function teamMenu(anchor) {
-    const items = [{ value: null, label: 'All teams', selected: !state.ui.team, icon: ICONS.close }]
-    const multi = workspaces().length > 1 && state.ui.workspace === 'all'
-    for (const t of teamsHere()) items.push({ value: t.id, label: `${t.name}`, hint: multi ? `${t.key} · ${t.workspaceName ?? ''}` : t.key, selected: state.ui.team === t.id, icon: h('span', { class: 'avatar', style: `background:${color(t.color, hue(t.name))};border-radius:4px;width:14px;height:14px;font-size:8px`, text: t.key[0] }) })
-    openMenu(anchor, items, (value) => setFilter({ team: value, project: null }))
+  async function setWorkspace(workspace) {
+    const team = teamById(state.ui.team)
+    const patch = { workspace, project: null }
+    if (team && workspace !== 'all' && team.workspaceId !== workspace) patch.team = null
+    state.ui.workspace = workspace
+    await loadProjects()
+    setFilter(patch)
+  }
+
+  function hideMenu() {
+    const items = () => {
+      const shown = viewsShown()
+      return [
+        { head: true, label: 'Tabs' },
+        ...viewsOffered().map((v) => ({ value: ['tabs', v.id], label: v.label, checked: shown.includes(v), locked: shown.length === 1 && shown[0] === v ? 'One tab always stays' : null })),
+        { head: true, label: 'Statuses' },
+        ...groupByStatus(state.list?.issues ?? [], knownStatuses()).map((g) => ({ value: ['statuses', g.id], label: g.name, icon: statusGlyph(g.type, g.color, g.progress), checked: !isHidden('statuses', g.id) }))
+      ]
+    }
+    openMenu(hideButton, items, ([kind, id], show) => {
+      setHidden(kind, id, !show)
+      const views = viewsShown()
+      if (!views.some((v) => v.id === state.ui.view)) return setView(views[0].id)
+      drawControls()
+      drawRows()
+    }, { filter: false })
   }
 
   function projectMenu(anchor) {
@@ -499,6 +534,8 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
   async function restore() {
     const saved = await orca.storage.get('ui').catch(() => null)
     if (saved && typeof saved === 'object') state.ui = { ...DEFAULT_UI, ...saved, collapsed: { ...(saved.collapsed ?? {}) } }
+    await Promise.all([loadHidden(), recallStatuses()])
+    if (!viewsShown().some((v) => v.id === state.ui.view)) state.ui.view = viewsShown()[0].id
     draw()
   }
 
@@ -513,8 +550,10 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {} }) {
     await loadTeams()
     await loadProjects()
     drawControls()
-    if (state.ui.team) loadTeamMetaForFilter()
     await listing
+    // A team that is gone would leave the list empty, under a title that can't name it.
+    if (state.ui.team && allTeams().length && !teamById(state.ui.team)) setFilter({ team: null, project: null })
+    learnStatuses(teamsInList())
     if (preset?.text) {
       state.text = preset.text
       search.value = preset.text
