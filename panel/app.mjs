@@ -1,7 +1,7 @@
 // Linear Issues panel. Talks only to its own worker (`orca.plugin.request`); everything from
 // Linear is untrusted text and reaches the page through textContent. Glyph SVG strings come from
 // glyphs.mjs, built from numbers and checked colours only.
-import { DONE_TYPES, PRIORITIES, dueState, groupIssues, isOpen, matchesText, stateProgress } from '../src/model.mjs'
+import { DONE_TYPES, PRIORITIES, dueState, focusedKey, groupIssues, isOpen, matchesText, stateProgress } from '../src/model.mjs'
 import { ICONS, color, priorityGlyph, setLightTheme, statusGlyph } from './glyphs.mjs'
 import { parseMarkdown } from './markdown.mjs'
 
@@ -31,7 +31,7 @@ const glyph = (svg, cls) => h('span', { class: cls, svg, 'aria-hidden': 'true' }
 // A read sent while the worker restarts (an update, a re-enable) can be lost; it times out and
 // is sent once more. Writes are never sent twice.
 const RETRY_CODES = ['timeout', 'unavailable']
-const WRITES = ['issue.update', 'issue.comment', 'keys.add', 'keys.remove', 'work.open', 'work.start']
+const WRITES = ['issue.update', 'issue.comment', 'keys.add', 'keys.remove', 'work.open', 'work.pick', 'work.start']
 async function send(name, input, timeoutMs) {
   try {
     return await orca.plugin.request(name, input ?? {}, { timeoutMs })
@@ -42,8 +42,9 @@ async function send(name, input, timeoutMs) {
 }
 
 async function request(name, input) {
-  // Writes and the first CLI call can take a while; reads answer from the cache.
-  const out = await send(name, input, /^(issue\.|keys\.|work\.|issues\.search)/.test(name) ? 60_000 : 25_000)
+  // Writes and the first CLI call can take a while; reads answer from the cache. Making a workspace
+  // takes longest.
+  const out = await send(name, input, name === 'work.start' ? 120_000 : /^(issue\.|keys\.|work\.|issues\.search)/.test(name) ? 60_000 : 25_000)
   if (out && typeof out === 'object' && out.error && !Array.isArray(out)) {
     throw Object.assign(new Error(out.error.message), { kind: out.error.kind, retryAfterMs: out.error.retryAfterMs })
   }
@@ -295,8 +296,10 @@ function renderChrome() {
   renderFooter()
 }
 
+const focusKey = () => focusedKey(state.app?.focus, state.list?.issues)
+
 function focusIssue() {
-  const key = state.app?.focus?.key
+  const key = focusKey()
   if (!key) return null
   return state.list?.issues?.find((i) => i.key === key) ?? null
 }
@@ -304,7 +307,8 @@ function focusIssue() {
 function renderFocus() {
   const el = $('focus')
   const focus = state.app?.focus
-  if (!focus?.key || state.route.name !== 'list') return (el.hidden = true)
+  const key = focusKey()
+  if (!key || state.route.name !== 'list') return (el.hidden = true)
   const issue = focusIssue()
   el.hidden = false
   el.replaceChildren(
@@ -316,16 +320,16 @@ function renderFocus() {
         'span',
         { class: 'line' },
         issue ? glyph(statusGlyph(issue.state?.type, issue.state?.color, stateProgress(issue.state, startedOrder.get(issue.team?.key)))) : null,
-        h('b', { class: 'num', text: focus.key }),
+        h('b', { class: 'num', text: key }),
         h('span', { class: 'title', text: issue ? issue.title : focus.branch })
       )
     )
   )
   el.onclick = () => {
-    const team = state.allTeams.find((t) => t.key === focus.key.split('-')[0])
+    const team = state.allTeams.find((t) => t.key === key.split('-')[0])
     const workspace = issue?.workspace?.id ?? team?.workspaceId
-    if (workspace) openIssue({ key: focus.key, workspace: { id: workspace } })
-    else toast(`No connected Linear workspace has the team ${focus.key.split('-')[0]}.`, true)
+    if (workspace) openIssue({ key, workspace: { id: workspace } })
+    else toast(`No connected Linear workspace has the team ${key.split('-')[0]}.`, true)
   }
 }
 
@@ -453,7 +457,7 @@ function issueRow(issue, group) {
     issue.estimate != null ? h('span', { class: 'tag num', title: `Estimate: ${issue.estimate}` }, glyph(ICONS.estimate), h('span', { text: String(issue.estimate) })) : null,
     issue.dueDate ? h('span', { class: `tag num${due ? ` ${due}` : ''}`, title: `Due ${issue.dueDate}` }, glyph(ICONS.calendar), h('span', { text: dueLabel(issue.dueDate) })) : null
   ].filter(Boolean)
-  const here = state.app?.focus?.key === issue.key
+  const here = focusKey() === issue.key
   const done = DONE_TYPES.includes(issue.state?.type)
   return h(
     'button',
@@ -607,13 +611,24 @@ async function openIssue(issue) {
   }
   const detail = state.detail?.issue
   if (detail?.team?.key) teamMeta(ws, detail.team.key).then((meta) => noteStates(detail.team.key, meta.states)).catch(() => {})
-  request('work.find', { key: issue.key, branchName: detail?.branchName ?? issue.branchName ?? null })
-    .then((work) => {
-      if (state.route.key !== issue.key) return
-      state.work = work
-      renderMain()
-    })
-    .catch(() => {})
+  if (detail) await findWork()
+}
+
+const workInput = (issue) => ({ workspace: state.route.workspace, key: issue.key, title: issue.title, url: issue.url, branchName: issue.branchName ?? null })
+
+async function findWork() {
+  const { key } = state.route
+  const issue = state.detail?.issue
+  if (issue?.key !== key) return
+  try {
+    const work = await request('work.find', workInput(issue))
+    if (state.route.key !== key) return
+    state.work = work
+  } catch (error) {
+    if (state.route.key !== key) return
+    state.work = { error: error.message }
+  }
+  drawWork()
 }
 
 function openExternal(url) {
@@ -675,19 +690,6 @@ function renderDetail() {
     issue.dueDate ? [h('dt', { text: 'Due date' }), h('dd', {}, h('span', { class: `prop num tag${due ? ` ${due}` : ''}` }, glyph(ICONS.calendar), h('span', { text: dueLabel(issue.dueDate) + (due === 'overdue' ? ' · overdue' : '') })))] : null
   )
 
-  const work = state.work
-  let workRow = null
-  if (work?.workspaces?.length) {
-    workRow = h('div', { class: 'work' }, work.workspaces.slice(0, 3).map((w) => h('button', { class: 'btn', title: `Open the Orca workspace on ${w.branch}`, onclick: () => startWork('open', w.id) }, glyph(ICONS.branch), `Open ${w.name}`)))
-  } else if (work?.canCreate) {
-    workRow = h(
-      'div',
-      { class: 'work' },
-      h('button', { class: 'btn', title: `New Orca workspace on ${issue.branchName ?? issue.key}`, onclick: () => startWork('start') }, glyph(ICONS.branch), 'Start in a new workspace'),
-      work.repository ? h('span', { class: 'hint', text: `from ${work.repository}` }) : null
-    )
-  }
-
   const parts = []
   parts.push(h('section', { class: 'part' }, h('div', { class: 'md' }, issue.description?.trim() ? renderMarkdown(issue.description) : h('p', { class: 'placeholder', text: 'No description.' }))))
 
@@ -710,7 +712,8 @@ function renderDetail() {
   }
   parts.push(commentsPart(d))
 
-  main.replaceChildren(h('div', { class: 'detail' }, crumbs, h('h2', { class: 'd-title', text: issue.title }), props, workRow, parts))
+  main.replaceChildren(h('div', { class: 'detail' }, crumbs, h('h2', { class: 'd-title', text: issue.title }), props, h('div', { id: 'work' }), parts))
+  drawWork()
 }
 
 const hostOf = (url) => {
@@ -812,14 +815,99 @@ function renderMarkdown(text) {
   })
 }
 
-async function startWork(kind, workspaceId) {
+// The start button, or the way into the workspace the issue already has. Drawn apart from the rest,
+// so that a comment being written stays.
+function drawWork() {
   const issue = state.detail?.issue
+  const el = $('work')
+  if (!el || !issue) return
+  const work = state.work
+  let workRow = null
+  const busy = starting.has(issue.key)
+  if (busy) {
+    workRow = h('div', { class: 'work' }, h('button', { class: 'btn', disabled: true }, glyph(ICONS.branch), 'Starting…'))
+  } else if (work?.workspaces?.length) {
+    const open = work.workspaces.slice(0, 3)
+    workRow = h('div', { class: 'work' }, open.map((w) => h('button', { class: 'btn', title: `${w.name} (${w.branch})`, onclick: () => openWork(w.id) }, glyph(ICONS.branch), h('span', { class: 'clip', text: open.length > 1 ? `Open ${w.name}` : 'Open workspace' }))))
+  } else if (work?.projects?.length) {
+    const disabled = Boolean(work.picking)
+    workRow = h(
+      'div',
+      { class: 'work split' },
+      h('button', { class: 'btn', id: 'start', disabled, title: work.project ? `Make a workspace in ${work.project.name} and start a chat on ${issue.key}` : `Pick the project ${issue.key} belongs to`, onclick: (e) => (work.project ? startWork(startTarget(), work.project.id) : firstProjectMenu(e.currentTarget)) }, glyph(ICONS.branch), h('span', { class: 'clip', text: work.project ? `Start in ${work.project.name}` : 'Start in…' })),
+      work.project ? h('button', { class: 'btn', id: 'p-project', disabled, title: 'Pick another project', 'aria-label': 'Pick another project', onclick: (e) => projectForIssueMenu(e.currentTarget) }, glyph(ICONS.chevronDown)) : null
+    )
+  } else if (work?.error) {
+    workRow = h('div', { class: 'work' }, h('span', { class: 'hint', text: `Can't start work: ${work.error}` }))
+  }
+  el.replaceChildren(...(workRow ? [workRow] : []))
+}
+
+// Issues whose start has not come back yet.
+const starting = new Set()
+
+async function openWork(workspaceId) {
   try {
-    const result = kind === 'open' ? await request('work.open', { workspaceId }) : await request('work.start', { key: issue.key, branchName: issue.branchName ?? null })
-    toast(result.created ? `Made the workspace ${result.workspace}` : 'Opened the workspace')
+    await request('work.open', { workspaceId })
   } catch (error) {
     toast(error.message, true)
   }
+}
+
+// `target` is the issue as it was when its button was pressed: another one may be open by now.
+const startTarget = () => {
+  const issue = state.detail.issue
+  return { ...workInput(issue), team: issue.team?.key ?? issue.key.split('-')[0], labels: issue.labels.map((l) => l.name) }
+}
+
+async function startWork(target, projectId, { pickFor = null } = {}) {
+  if (starting.has(target.key)) return
+  starting.add(target.key)
+  drawWork()
+  try {
+    if (pickFor) await request('work.pick', { ...target, projectId, scope: pickFor })
+    const result = await request('work.start', { ...target, projectId })
+    if (!result.created) toast('Opened the workspace that is already on it')
+    else if (!result.started) toast(`Made the workspace in ${result.project}, but its chat did not start. Start one there.`, true)
+    else toast(`Started ${target.key} in ${result.project}${result.named ? '' : ', but could not name it after the issue'}`, !result.named)
+  } catch (error) {
+    toast(error.code === 'timeout' ? `Orca is still starting ${target.key}. Its workspace will appear when it is ready.` : error.message, error.code !== 'timeout')
+  } finally {
+    starting.delete(target.key)
+    if (state.route.name === 'issue') await findWork()
+  }
+}
+
+const projectItems = (work) => work.projects.map((p) => ({ value: { projectId: p.id, scope: 'issue' }, label: p.name, icon: ICONS.project, selected: p.id === work.project?.id }))
+
+// No project is known yet. The worker says whether the pick is for the team from then on, or only for this issue.
+function firstProjectMenu(anchor) {
+  const target = startTarget()
+  const work = state.work
+  const { pickFor } = work
+  openMenu(anchor, [{ head: true, label: pickFor === 'team' ? `Where do ${target.team} issues start?` : `Where does ${target.key} start?` }, ...projectItems(work)], ({ projectId }) => startWork(target, projectId, { pickFor }))
+}
+
+function projectForIssueMenu(anchor) {
+  const target = startTarget()
+  const work = state.work
+  const items = [{ head: true, label: `${target.key} and its sub-issues start in` }, ...projectItems(work)]
+  if (work.project.id !== work.teamProjectId) items.push({ head: true, label: `Every ${target.team} issue` }, { value: { projectId: work.project.id, scope: 'team' }, label: `Start them in ${work.project.name}`, icon: ICONS.project })
+  openMenu(anchor, items, async (pick) => {
+    // Until the new project shows, a press would still start in the old one.
+    const picking = { ...work, picking: true }
+    state.work = picking
+    drawWork()
+    try {
+      await request('work.pick', { ...target, ...pick })
+      if (state.route.name === 'issue') await findWork()
+    } catch (error) {
+      toast(error.message, true)
+    }
+    if (state.work !== picking) return
+    state.work = work
+    drawWork()
+  })
 }
 
 // ---------- settings ----------

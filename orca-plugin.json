@@ -100,6 +100,23 @@
         "default": false
       },
       {
+        "key": "startPrompt",
+        "title": "Start message",
+        "description": "What the new chat is told when you start an issue. {title}, {url} and {key} are filled in.",
+        "type": "string",
+        "multiline": true,
+        "maxLength": 4000,
+        "default": "Start \"{title}\" ({url}). This workspace was made for it, so do the work here. If it needs a plan, show the plan before changing anything."
+      },
+      {
+        "key": "startAgent",
+        "title": "Start with",
+        "description": "The agent that starts on an issue, by the name Orca's command line uses, such as claude or codex.",
+        "type": "string",
+        "maxLength": 64,
+        "default": "claude"
+      },
+      {
         "key": "orcaPath",
         "title": "Orca CLI path",
         "description": "Only if the plugin cannot find Orca's command line tool on its own, for example /Applications/Orca.app/Contents/Resources/bin/orca.",

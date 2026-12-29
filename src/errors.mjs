@@ -7,6 +7,7 @@
 //   invalid          the input was refused before anything was sent
 //   not-found        no such issue
 //   rate-limited     Linear asked to slow down (retryAfterMs)
+//   timeout          the Orca CLI did not answer in time; what it was asked may still happen
 //   error            anything else
 export class LinearError extends Error {
   constructor(kind, message, extra) {
@@ -28,7 +29,7 @@ export const MESSAGES = Object.freeze({
 
 export const bad = (message) => new LinearError('invalid', message)
 
-const KINDS = ['no-cli', 'not-connected', 'unauthenticated', 'unsupported', 'invalid', 'not-found', 'rate-limited', 'error']
+const KINDS = ['no-cli', 'not-connected', 'unauthenticated', 'unsupported', 'invalid', 'not-found', 'rate-limited', 'timeout', 'error']
 
 export function asLinearError(error) {
   if (error instanceof LinearError) return error

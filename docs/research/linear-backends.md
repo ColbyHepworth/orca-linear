@@ -28,7 +28,7 @@ So the plugin resolves the executable in this order, and checks each candidate w
 1. The `orcaPath` setting, when the user set one.
 2. Derived from `process.execPath`: cut at the first `*.app/` and append
    `Contents/Resources/bin/orca` (macOS). On Linux and Windows Electron keeps `resources/` next to
-   the executable: `<dir of execPath>/resources/bin/orca` (`orca.cmd` on Windows). This finds the
+   the executable: `<dir of execPath>/resources/bin/orca` (`orca.exe` on Windows). This finds the
    CLI of the very Orca that runs the worker, also for a copy outside `/Applications`.
 3. `orca` on `PATH`.
 4. Well-known places: `/Applications/Orca.app/Contents/Resources/bin/orca`,

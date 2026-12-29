@@ -21,13 +21,19 @@ share link: `orca://plugins/bautistapessagno.linear-issues?catalog=community`
   cycle, estimate and due date (overdue in red).
 - Filters by Linear workspace, team and project, and a filter box. Press Enter in it to search
   all of Linear.
-- The issue of the Orca workspace you have open (read from its branch name, such as
-  `pat/eng-142-fix-sync`) is pinned at the top and marked in the list.
+- The issue of the Orca workspace you have open is pinned at the top and marked in the list. It is
+  read from the issue linked to the workspace, from the branch name, such as `pat/eng-142-fix-sync`,
+  or from the workspace's name.
 - **Issue details** in the panel: description, sub-issues, relations, links and comments.
   **Open in Linear** opens it in your browser.
 - **Changes**: status, priority, assignee and new comments, sent to Linear when you pick them.
-- **Start work**: opens the Orca workspace already on the issue's branch, or makes a new one from
-  the repository of the workspace you have open, linked to the issue.
+- **Start work**: one press makes an Orca workspace for the issue and starts a chat in it that is
+  told which issue to work on. Both are named after the issue. If the issue already has a workspace,
+  the button opens that one. An issue starts in the Orca project that has the name of its Linear
+  team. For a team without one, you pick the project the first time. The arrow beside the button
+  picks another one for a single issue and its sub-issues. The start message and the agent are in
+  the plugin's settings. Whether the agent opens as a chat or in a terminal follows your choice for
+  it in Orca.
 - **Status bar**: `3 in progress · 1 urgent`, amber while something urgent is open, hidden when
   there is nothing to count.
 - Optional desktop notification when an issue is newly assigned to you.
@@ -52,7 +58,7 @@ Needs Orca 1.4.248 or newer, with Linear connected in Orca's settings.
 3. Review what it asks for and click **Enable**:
    - its own storage, settings and encrypted secrets (the issue cache, your settings, API keys);
    - read your focused workspace's name and branch (to find its issue);
-   - open your workspaces (for **Start work**);
+   - open your workspaces (for **Start work**, which makes new ones through Orca's command line);
    - show desktop notifications (only if you turn them on).
 4. Open **Linear Issues** in the right sidebar.
 

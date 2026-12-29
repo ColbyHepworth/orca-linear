@@ -94,6 +94,36 @@ export function keyFromBranch(branch, teamKeys) {
   return null
 }
 
+// Text for one line: no line breaks, control characters or doubled spaces.
+export const oneLine = (text) => (typeof text === 'string' ? text.replace(/[\s\p{Cc}]+/gu, ' ').trim() : '')
+
+const MAX_NAME = 40
+// The folder and branch for an issue: a short form of its title. Issue keys of the known teams are
+// left out, because Linear and this plugin read a key in a branch name as its issue.
+export function branchFor(title, labels = [], teamKeys = []) {
+  const teams = new Set(teamKeys.map((k) => k.toUpperCase()))
+  const words = oneLine(title).replace(KEY, (found, team) => (teams.has(team.toUpperCase()) ? ' ' : found)).normalize('NFKD').replace(/[\p{M}'’]/gu, '').toLowerCase().match(/[a-z0-9]+/g) ?? []
+  let name = ''
+  let last = ''
+  for (const word of words) {
+    // Joined with a hyphen, "eng 3" would read as a key too.
+    if (teams.has(last.toUpperCase()) && /^\d{1,7}(?!\d)/.test(word)) continue
+    if (name && name.length + word.length + 1 > MAX_NAME) break
+    name = name ? `${name}-${word}` : word.slice(0, MAX_NAME)
+    last = word
+  }
+  name ||= 'issue'
+  const kinds = labels.map((l) => String(l).toLowerCase())
+  const type = kinds.includes('bug') ? 'fix' : kinds.includes('chore') ? 'chore' : 'feat'
+  return { name, branch: `${type}/${name}` }
+}
+
+// The start message with {title}, {url} and {key} filled in; other braces stay as they are.
+export const fillPrompt = (template, issue) => template.replace(/\{(title|url|key)\}/g, (_, field) => issue[field] ?? '')
+
+// The key of the focused workspace's issue: the one it is on, else the listed one it is named after.
+export const focusedKey = (focus, issues = []) => focus?.key ?? (focus?.name ? (issues.find((i) => i.title === focus.name)?.key ?? null) : null)
+
 // 'overdue' before today, 'soon' within two days, else null. Dates are calendar days in UTC, as
 // Linear stores them.
 export function dueState(dueDate, now = Date.now()) {

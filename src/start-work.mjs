@@ -1,64 +1,177 @@
-// "Start work" on an issue from the panel. An Orca workspace whose branch carries the issue key
-// (or is the issue's own branch name) opens with `workspace.open`. Otherwise a new worktree is
-// made with `orca worktree create --linear-issue`, run from the focused workspace's folder so
-// Orca picks that repository; there is no host method to create one.
+// "Start work" on an issue from the panel. A workspace that is already on the issue opens with
+// `workspace.open`. Otherwise `orca worktree create` makes one in the project picked for the issue
+// and starts an agent in it that is told which issue to work on; there is no host method that also
+// links the issue and names the branch.
 import { LinearError, bad } from './errors.mjs'
-import { keyFromBranch } from './model.mjs'
+import { branchFor, fillPrompt, keyFromBranch, oneLine } from './model.mjs'
 import { checkKey } from '../backends/cli.mjs'
 
-const BRANCH = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,199}$/
+export const DEFAULT_PROMPT = 'Start "{title}" ({url}). This workspace was made for it, so do the work here. If it needs a plan, show the plan before changing anything.'
+export const DEFAULT_AGENT = 'claude'
+const AGENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+const ISSUE_URL = /^https:\/\/linear\.app\/([^/\s]+)\/issue\/[^\s"<>]+$/
+const MAX_TITLE = 512
+// Orca itself allows a new workspace ten minutes. Giving up sooner would not stop it.
+const CREATE_TIMEOUT_MS = 11 * 60_000
+const LIST_LIMIT = '1000'
+const DELIVERED = ['journaled', 'handed-to-terminal']
 
-export function createStartWork({ host, run }) {
-  const list = async () => (await host.call('workspace.list')).workspaces ?? []
+const bare = (branch) => String(branch ?? '').replace(/^refs\/heads\//, '')
+const same = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase()
 
-  const matches = (workspace, key, branchName) => {
-    if (!workspace.branch) return false
-    const branch = workspace.branch.replace(/^refs\/heads\//, '')
-    return keyFromBranch(branch, [key.split('-')[0]]) === key || (branchName && branch.toLowerCase() === branchName.toLowerCase())
+// The issue Orca has linked to the workspace decides. Without a link, a workspace named after the
+// issue, or a branch that carries its key, counts.
+export function isOnIssue(worktree, { key, title, url, branchName }) {
+  if (worktree.linkedLinearIssue) {
+    const linkedOrg = worktree.linkedLinearIssueOrganizationUrlKey
+    const org = ISSUE_URL.exec(url ?? '')?.[1]
+    return same(worktree.linkedLinearIssue, key) && (!linkedOrg || !org || same(linkedOrg, org))
+  }
+  if (worktree.isMainWorktree) return false
+  const branch = bare(worktree.branch)
+  return same(oneLine(worktree.displayName), oneLine(title)) || keyFromBranch(branch, [key.split('-')[0]]) === key || same(branch, branchName)
+}
+
+// Whether Orca may have made the workspace although the command failed.
+const mayHaveStarted = ({ kind, orcaCode }) => kind === 'timeout' || (kind === 'error' && (!orcaCode || /unknown|timeout/i.test(orcaCode)))
+
+export function createStartWork({ host, run, projects, setting = async () => undefined, teams = async () => [], log = () => {}, now = Date.now }) {
+  const starting = new Map()
+  const unsettled = new Map()
+  let known = []
+
+  const worktrees = async () => (known = (await run(['worktree', 'list', '--limit', LIST_LIMIT])).worktrees ?? [])
+  const repositories = async () => ((await run(['repo', 'list'])).repos ?? []).filter((r) => r.kind === 'git').map((r) => ({ id: r.id, name: r.displayName }))
+
+  const issueOf = (input = {}) => {
+    const { workspace, title, url, branchName } = input
+    if (typeof workspace !== 'string' || !workspace || workspace === 'all' || workspace.includes('|')) throw bad('Pick a Linear workspace.')
+    return {
+      workspace,
+      key: checkKey(input.key),
+      title: oneLine(title).slice(0, MAX_TITLE),
+      url: typeof url === 'string' && ISSUE_URL.test(url) ? url : null,
+      branchName: typeof branchName === 'string' ? branchName : null
+    }
   }
 
-  const focusedWorkspace = async (all) => {
-    const context = await host.call('workspace.readContext')
-    if (!context?.branch) return null
-    const branch = context.branch.replace(/^refs\/heads\//, '')
-    return all.find((w) => w.branch && w.branch.replace(/^refs\/heads\//, '') === branch && w.name === context.displayName) ?? all.find((w) => w.branch?.replace(/^refs\/heads\//, '') === branch) ?? null
+  const checkProject = async (projectId) => {
+    const project = (await repositories()).find((r) => r.id === projectId)
+    if (!project) throw bad('Pick a project that is in Orca.')
+    return project
+  }
+
+  // The project that has the team's name, when there is exactly one.
+  const namedAfterTeam = async ({ workspace, key }, repos) => {
+    const team = (await teams().catch(() => [])).find((t) => t.workspaceId === workspace && t.key === key.split('-')[0])
+    const found = repos.filter((r) => same(oneLine(r.name), oneLine(team?.name)))
+    return found.length === 1 ? found[0] : null
+  }
+
+  // A step after the chat has started: its failure is worth a log line, not a failed start.
+  const optional = async (args) => {
+    try {
+      await run(args)
+      return true
+    } catch (error) {
+      log(`start: ${args[0]} ${args[1]}: ${error.message}`)
+      return false
+    }
+  }
+
+  const launch = async (issue, input) => {
+    const id = `${issue.workspace}|${issue.key}`
+    if (!issue.title || !issue.url) throw bad('Open the issue again first; its title or link is missing.')
+    const open = (await worktrees()).find((w) => isOnIssue(w, issue))
+    if (open) {
+      await host.call('workspace.open', { workspaceId: open.id })
+      return { created: false, workspace: open.displayName }
+    }
+    if (now() < unsettled.get(id)) throw new LinearError('error', 'Orca may still be making a workspace for this issue. Look for it in Orca, or try again in ten minutes.')
+    const project = await checkProject(input.projectId)
+    const agent = oneLine(await setting('startAgent')) || DEFAULT_AGENT
+    if (!AGENT.test(agent)) throw bad('The agent in this plugin’s settings is not a usable name.')
+    const template = await setting('startPrompt')
+    const prompt = fillPrompt(typeof template === 'string' && template.trim() ? template.trim() : DEFAULT_PROMPT, issue)
+    const { name, branch } = branchFor(issue.title, Array.isArray(input.labels) ? input.labels : [], [issue.key.split('-')[0], ...(await teams().catch(() => [])).map((t) => t.key)])
+    let result
+    try {
+      result = await run(
+        ['worktree', 'create', '--repo', `id:${project.id}`, '--name', name, '--branch', branch, '--linear-issue', issue.url, '--no-parent', '--agent', agent, `--prompt=${prompt}`, '--activate'],
+        { timeoutMs: CREATE_TIMEOUT_MS }
+      )
+    } catch (error) {
+      if (!mayHaveStarted(error)) throw error
+      unsettled.set(id, now() + CREATE_TIMEOUT_MS)
+      log(`start: no clear answer: ${error.message}`)
+      throw new LinearError('error', 'Orca gave no clear answer. The workspace may still appear, so look for it in Orca.')
+    }
+    unsettled.delete(id)
+    const made = result?.worktree?.id ?? result?.launch?.worktreeId
+    const started = DELIVERED.includes(result?.launch?.prompt?.outcome)
+    if (!started) log(`start: the chat did not start: ${JSON.stringify(result?.launch ?? null).slice(0, 600)}`)
+    const { sessionId: session, handle: terminal } = result?.launch?.outcome ?? {}
+    const named = await Promise.all([
+      made ? optional(['worktree', 'set', '--worktree', `id:${made}`, `--display-name=${issue.title}`]) : false,
+      session
+        ? optional(['chat', 'rename', '--session', session, `--name=${issue.title}`])
+        : terminal
+          ? optional(['terminal', 'rename', '--terminal', terminal, `--title=${issue.title}`])
+          : !started
+    ])
+    return { created: true, started, named: named.every(Boolean), workspace: issue.title, project: project.name }
   }
 
   return {
-    // The workspaces already on this issue, and whether a new one can be made here.
-    async find({ key, branchName } = {}) {
-      const id = checkKey(key)
-      const all = await list()
-      const focused = await focusedWorkspace(all)
+    // The workspaces already on this issue, the projects it can start in, and the one it would.
+    // A picked project that is gone from Orca is asked for again, never replaced by another one.
+    // `pickFor` says whether the next pick is for this issue or for its whole team.
+    async find(input) {
+      const issue = issueOf(input)
+      const [all, repos, pick] = await Promise.all([worktrees(), repositories(), projects.resolve(issue.workspace, issue.key)])
+      const byId = (id) => repos.find((r) => r.id === id)
+      const teamProject = pick.teamProjectId ? byId(pick.teamProjectId) : await namedAfterTeam(issue, repos)
+      const project = pick.projectId ? byId(pick.projectId) : teamProject
       return {
-        workspaces: all.filter((w) => matches(w, id, branchName)).map((w) => ({ id: w.id, name: w.name, branch: w.branch, project: w.project ?? null })),
-        canCreate: Boolean(focused && focused.kind === 'worktree'),
-        repository: focused?.project ?? null
+        workspaces: all.filter((w) => isOnIssue(w, issue)).map((w) => ({ id: w.id, name: w.displayName, branch: bare(w.branch) })),
+        projects: repos,
+        project: pick.uncertain ? null : (project ?? null),
+        teamProjectId: teamProject?.id ?? null,
+        pickFor: pick.projectId || teamProject ? 'issue' : 'team'
       }
+    },
+
+    // Remembers a project for this issue and its sub-issues, or for its whole team.
+    async pick(input = {}) {
+      const { workspace, key } = issueOf(input)
+      if (!['issue', 'team'].includes(input.scope)) throw bad('Pick for the issue or for its team.')
+      const project = await checkProject(input.projectId)
+      await projects.pick(workspace, input.scope === 'team' ? key.split('-')[0] : key, project.id)
+      return { project }
     },
 
     async open({ workspaceId } = {}) {
-      if (typeof workspaceId !== 'string' || !workspaceId || workspaceId.length > 512) throw bad('Pick a workspace to open.')
-      if (!(await list()).some((w) => w.id === workspaceId)) throw bad('That workspace is gone.')
+      if (typeof workspaceId !== 'string' || !workspaceId || workspaceId.length > 1024) throw bad('Pick a workspace to open.')
+      if (!(await worktrees()).some((w) => w.id === workspaceId)) throw bad('That workspace is gone.')
       await host.call('workspace.open', { workspaceId })
-      return { opened: true }
+      return { created: false }
     },
 
-    async start({ key, branchName } = {}) {
-      const id = checkKey(key)
-      if (branchName != null && (typeof branchName !== 'string' || !BRANCH.test(branchName) || branchName.includes('..'))) throw bad('That branch name is not usable.')
-      const all = await list()
-      const existing = all.find((w) => matches(w, id, branchName))
-      if (existing) {
-        await host.call('workspace.open', { workspaceId: existing.id })
-        return { opened: true, created: false, workspace: existing.name }
-      }
-      const focused = await focusedWorkspace(all)
-      if (!focused || focused.kind !== 'worktree' || !focused.path) throw new LinearError('invalid', 'Focus a workspace of the repository first; the new one is made from it.')
-      const args = ['worktree', 'create', '--name', id.toLowerCase(), '--linear-issue', id, '--no-parent', '--activate']
-      if (branchName) args.push('--branch', branchName)
-      const result = await run(args, { cwd: focused.path })
-      return { opened: true, created: true, workspace: result?.worktree?.name ?? result?.name ?? id.toLowerCase() }
+    // A second press while the first still runs gets the first one's answer.
+    async start(input = {}) {
+      const issue = issueOf(input)
+      const id = `${issue.workspace}|${issue.key}`
+      if (!starting.has(id)) starting.set(id, launch(issue, input).finally(() => starting.delete(id)))
+      return starting.get(id)
+    },
+
+    // The issue linked to a workspace. Orca is asked again only for a workspace not seen before.
+    // The focused workspace's id comes as `identity:<identity key>`, not as the id in Orca's list.
+    async linkedIssue(workspaceId) {
+      if (!workspaceId) return null
+      const is = (w) => w.id === workspaceId || `identity:${w.identity?.key}` === workspaceId
+      const hit = known.find(is) ?? (await worktrees()).find(is)
+      return hit?.linkedLinearIssue ?? null
     }
   }
 }

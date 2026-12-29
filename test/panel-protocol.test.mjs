@@ -30,7 +30,7 @@ function setup({ context = { branch: 'pat/eng-12-made-up', displayName: 'eng-12'
   const avatars = { remember: (v) => (remembered.push(v), v), get: async (url) => (url === 'https://public.linear.app/pat.png' ? 'data:image/png;base64,AA==' : null) }
   const keys = { list: async () => [], add: async (key) => ({ id: 'org', name: key }), remove: async () => {} }
   const host = { call: async (method) => (method === 'workspace.readContext' ? context : null) }
-  const handlers = createPanelHandlers({ selector, store, keys, avatars, startWork: { find: async (i) => ({ asked: i }) }, host })
+  const handlers = createPanelHandlers({ selector, store, keys, avatars, startWork: { find: async (i) => ({ asked: i }), linkedIssue: async (id) => (id === 'ws-linked' ? 'ENG-7' : null) }, host })
   return { handlers, writes, posts, remembered }
 }
 
@@ -40,6 +40,13 @@ test('app.state names the workspaces, the mode and the focused issue', async () 
   assert.deepEqual(state.workspaces.map((w) => w.id), ['ws-acme'])
   assert.equal(state.mode, 'auto')
   assert.deepEqual(state.focus, { branch: 'pat/eng-12-made-up', name: 'eng-12', key: 'ENG-12' })
+})
+
+test('the issue linked to the focused workspace comes before the one its branch names', async () => {
+  const context = { branch: 'feat/after-eng-12', displayName: 'Made up', terminals: [] }
+  assert.equal((await setup({ context: { ...context, workspaceId: 'ws-linked' } }).handlers['focus.get']()).key, 'ENG-7')
+  assert.equal((await setup({ context }).handlers['focus.get']()).key, 'ENG-12')
+  assert.equal((await setup({ context: { ...context, branch: 'feat/made-up' } }).handlers['focus.get']()).key, null)
 })
 
 test('no focused workspace means no focused issue', async () => {
