@@ -52,6 +52,13 @@ const SCENES = {
     await expect(panel.button('All workspaces')).toBeVisible()
   },
   issue,
+  formatted: async (panel, options) => {
+    await list(panel, options)
+    await panel.openIssue('ENG-3')
+    await expect(panel.button('Start in Engineering')).toBeVisible()
+    await panel.main.getByText('Notes for later').click()
+    await expect(panel.main.getByText('The index could be read')).toBeVisible()
+  },
   'status-menu': async (panel, options) => {
     await issue(panel, options)
     await panel.main.getByTitle('Change status (S)').click()

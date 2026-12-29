@@ -110,7 +110,8 @@ in the panel.
 
 ## Development
 
-Plain `.mjs`, no build step. The plugin has no dependencies; the panel's tests need Playwright
+Plain `.mjs`, no build step. The plugin installs no packages: the one library it uses, `marked`, is
+a file in `panel/vendor/`, unchanged from its npm package. The panel's tests need Playwright
 (`npm install`) and Google Chrome.
 
 ```sh

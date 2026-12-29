@@ -3,9 +3,9 @@
 import { PRIORITIES, dueState, isOpen, stateProgress } from '../src/model.mjs'
 import { glyph, h, toast } from './dom.mjs'
 import { ago, cycleLabel, dueLabel } from './format.mjs'
+import { formattedText } from './formatted-text.mjs'
 import { ICONS, color, priorityGlyph, statusGlyph } from './glyphs.mjs'
 import { avatar, statusProgress, teamMeta, workspaceName } from './linear-data.mjs'
-import { parseMarkdown } from './markdown.mjs'
 import { openMenu } from './menu.mjs'
 import { openExternal, request } from './orca-bridge.mjs'
 import { createStartButton } from './start-button.mjs'
@@ -20,35 +20,6 @@ const hostOf = (url) => {
   }
 }
 
-function renderInline(nodes) {
-  return nodes.map((n) => {
-    if (n.t === 'text') return n.text
-    if (n.t === 'code') return h('code', { text: n.text })
-    if (n.t === 'link') return h('a', { href: '#', title: n.href, onclick: (e) => (e.preventDefault(), openExternal(n.href)) }, n.text)
-    return h({ b: 'strong', i: 'em', s: 's' }[n.t] ?? 'span', {}, renderInline(n.children ?? []))
-  })
-}
-
-function renderMarkdown(text) {
-  return parseMarkdown(text).map((b) => {
-    switch (b.type) {
-      case 'h':
-        return h(`h${Math.min(6, b.level)}`, {}, renderInline(b.inline))
-      case 'ul':
-      case 'ol':
-        return h(b.type, {}, b.items.map((it) => h('li', { class: it.checked === null ? null : 'task', style: it.depth ? `margin-left:${it.depth * 14}px` : null }, it.checked === null ? null : h('span', { text: it.checked ? '☑' : '☐' }), h('span', {}, renderInline(it.inline)))))
-      case 'quote':
-        return h('blockquote', {}, renderInline(b.inline))
-      case 'code':
-        return h('pre', {}, h('code', { text: b.text, style: 'background:none;border:0;padding:0' }))
-      case 'hr':
-        return h('hr')
-      default:
-        return h('p', {}, renderInline(b.inline))
-    }
-  })
-}
-
 // `onBack` leaves the page. Without it there is no way back, for a page beside the list.
 export function createIssuePage({ onBack = null } = {}) {
   const el = h('div')
@@ -56,10 +27,13 @@ export function createIssuePage({ onBack = null } = {}) {
   let current = null
   let detail = null
   let failure = null
+  // The folded sections that were opened, until the issue is left.
+  const openFolds = new Set()
 
   async function open(issue) {
     const ws = issue.workspace?.id
     if (!ws) return
+    if (current?.workspace !== ws || current.key !== issue.key) openFolds.clear()
     current = { workspace: ws, key: issue.key }
     // A related issue comes with little more than its title. Its page waits for the rest.
     detail = issue.labels ? { issue, comments: null, children: [], relations: [], attachments: [] } : null
@@ -94,6 +68,7 @@ export function createIssuePage({ onBack = null } = {}) {
   // Answers that are still on their way are dropped.
   function close() {
     current = null
+    openFolds.clear()
     startButton.show(null)
   }
 
@@ -161,7 +136,7 @@ export function createIssuePage({ onBack = null } = {}) {
     )
 
     const parts = []
-    parts.push(h('section', { class: 'part' }, h('div', { class: 'md' }, issue.description?.trim() ? renderMarkdown(issue.description) : h('p', { class: 'placeholder', text: 'No description.' }))))
+    parts.push(h('section', { class: 'part' }, h('div', { class: 'md' }, issue.description?.trim() ? formattedText(issue.description, { openFolds, place: 'description' }) : h('p', { class: 'placeholder', text: 'No description.' }))))
 
     if (d.children?.length) {
       const doneCount = d.children.filter((c) => c.state?.type === 'completed').length
@@ -206,7 +181,7 @@ export function createIssuePage({ onBack = null } = {}) {
         'div',
         { class: `comment${reply ? ' reply' : ''}` },
         avatar(c.user, { big: true }),
-        h('div', { style: 'min-width:0' }, h('div', { class: 'who' }, h('b', { text: c.user?.name ?? 'Someone' }), h('time', { text: ago(c.createdAt), title: c.createdAt })), h('div', { class: 'md' }, renderMarkdown(c.body + (c.truncated ? '\n\n…' : ''))))
+        h('div', { style: 'min-width:0' }, h('div', { class: 'who' }, h('b', { text: c.user?.name ?? 'Someone' }), h('time', { text: ago(c.createdAt), title: c.createdAt })), h('div', { class: 'md' }, formattedText(c.body, { openFolds, place: c.id, cutShort: c.truncated })))
       )
     const textarea = h('textarea', { id: 'comment', placeholder: 'Leave a comment…', rows: '3', 'aria-label': 'Comment' })
     const send = h('button', { class: 'btn primary', disabled: true }, 'Comment')

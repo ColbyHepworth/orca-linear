@@ -69,6 +69,23 @@ export function madeUpLinear() {
       children: ['ENG-7', 'ENG-9'],
       relations: [{ id: 'r1', kind: 'blocks', issue: { id: 'issue-ENG-23', key: 'ENG-23', title: 'Sync in the background', url: 'https://linear.app/acme/issue/eng-23' } }],
       attachments: [{ id: 'a1', title: 'Retry with backoff #12', subtitle: 'Open', url: 'https://code.example/pull/12', source: 'code', createdAt: NOW }]
+    },
+    // Every kind of formatting.
+    'ENG-3': {
+      description: [
+        'The start takes **longer than it *should*** on a cold disk. See [Sync in the background](<https://linear.app/acme/issue/ENG-23/sync-in-the-background>).',
+        '| Step | Now | Wanted |\n| -- | --: | --: |\n| Read the settings | 120 ms | 40 ms |\n| Open the `cache\\|index` and check that it is whole | 900 ms | 200 ms |',
+        '> [!WARNING]\n> Measure on battery too.\n>\n> * Twice',
+        '<!-- linear:callout icon=Rocket color=#26b5ce -->\n> [!NOTE]\n> The new disk helps.',
+        '## Order',
+        '1. Measure\n   * Cold\n   * Warm\n     * After a minute\n2. Cut\n3. Measure again',
+        '- [x] A first number\n- [ ] A target',
+        '> The first screen counts.\n>\n> The rest can wait.',
+        '| Disk | Cold | Warm | Battery | Second run | Third run |\n| -- | -- | -- | -- | -- | -- |\n| Old | 2.1 s | 1.4 s | 3.0 s | 1.3 s | 1.3 s |',
+        '```js\nconst start = performance.now()\n```',
+        '+++ Notes for later\n\n* The index could be read in the background.\n\n+++',
+        '+++ ### Numbers\n\nNone yet.\n\n+++'
+      ].join('\n\n')
     }
   }
   const linear = {
