@@ -211,20 +211,43 @@ button.prop:hover { background: var(--hover); }
 .work.split { flex-wrap: nowrap; gap: 2px; }
 .work.split .btn:not(:first-child) { flex: none; padding: 0 5px; }
 .work .hint { color: var(--subtle); font-size: 11.5px; }
-section.part { margin: 14px 14px 0; display: grid; gap: 6px; }
+section.part { margin: 14px 14px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 section.part > h4 { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
 section.part > h4 .count { color: var(--subtle); font-weight: 500; }
 .md { line-height: 1.55; overflow-wrap: anywhere; font-size: 13px; }
-.md > * { margin: 0 0 8px; }
-.md > *:last-child { margin-bottom: 0; }
+.md > *, .md :where(blockquote, .callout-text, .fold-text) > * { margin: 0 0 8px; }
+.md > *:last-child, .md :where(blockquote, .callout-text, .fold-text) > *:last-child { margin-bottom: 0; }
 .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-size: 13.5px; font-weight: 600; margin-top: 12px; }
 .md h1 { font-size: 15px; }
 .md ul, .md ol { padding-left: 18px; }
 .md li { margin: 2px 0; }
+.md li :is(p, ul, ol, pre, blockquote, .table, .callout, .fold) { margin: 0 0 4px; }
+.md li :is(p, ul, ol, pre, blockquote, .table, .callout, .fold):last-child { margin-bottom: 0; }
 .md li.task { list-style: none; margin-left: -16px; display: flex; gap: 6px; }
+.md li.task > div { min-width: 0; }
 .md code { font: 11.5px var(--mono); background: var(--faint); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 .md pre { font: 11.5px/1.5 var(--mono); background: var(--faint); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; overflow-x: auto; white-space: pre; }
 .md blockquote { border-left: 2px solid var(--line); padding-left: 10px; color: var(--muted); }
+.md .table { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.md table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.md th, .md td { min-width: 96px; padding: 5px 8px; text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.md th { background: var(--faint); font-weight: 600; }
+.md td { border-top: 1px solid var(--line); }
+.md :is(th, td) + :is(th, td) { border-left: 1px solid var(--line); }
+.md .callout { --callout: var(--accent); display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 8px; padding: 8px 10px; border-radius: var(--radius); background: color-mix(in srgb, var(--callout) 10%, transparent); }
+.md .callout.tip { --callout: #4cb782; }
+.md .callout.important { --callout: #a371f7; }
+.md .callout.warning { --callout: var(--urgent); }
+.md .callout.caution { --callout: var(--danger); }
+.md .callout > span, .md summary .chev { height: 1.55em; display: grid; place-items: center; }
+.md .callout > span { color: var(--callout); }
+.md summary { display: flex; align-items: flex-start; gap: 5px; list-style: none; cursor: pointer; font-weight: 600; border-radius: 4px; }
+.md summary::-webkit-details-marker { display: none; }
+.md summary:hover { background: var(--hover); }
+.md summary > :is(h1, h2, h3, h4, h5, h6) { margin: 0; }
+.md summary .chev { color: var(--subtle); transition: transform 120ms ease; }
+.md .fold[open] > summary .chev { transform: rotate(90deg); }
+.md .fold-text { margin-top: 6px; padding-left: 17px; }
 .md hr { border: 0; border-top: 1px solid var(--line); }
 .md a, .linkish { color: color-mix(in srgb, var(--accent) 75%, var(--fg)); text-decoration: none; cursor: pointer; }
 .md a:hover, .linkish:hover { text-decoration: underline; }

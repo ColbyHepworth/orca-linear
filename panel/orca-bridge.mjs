@@ -1,5 +1,6 @@
 // What the panel asks of the plugin's worker and of Orca.
 import { toast } from './dom.mjs'
+import { safeUrl } from './markdown.mjs'
 
 // A read sent while the worker restarts (an update, a re-enable) can be lost; it times out and
 // is sent once more. Writes are never sent twice.
@@ -25,6 +26,6 @@ export async function request(name, input) {
 }
 
 export function openExternal(url) {
-  if (!url || !/^https?:\/\//i.test(url)) return
+  if (!safeUrl(url)) return
   Promise.resolve(orca.shell?.openExternal?.(url)).catch(() => toast('Orca could not open the link.', true))
 }

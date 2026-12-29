@@ -87,5 +87,7 @@ export const ICONS = {
   close: icon('<path d="M4 4 L12 12 M12 4 L4 12"/>', 12),
   link: icon('<path d="M6.5 9.5 L9.5 6.5"/><path d="M7 4.5 L8.5 3 A2.8 2.8 0 0 1 13 7.5 L11.5 9"/><path d="M9 11.5 L7.5 13 A2.8 2.8 0 0 1 3 8.5 L4.5 7"/>', 12),
   key: icon('<circle cx="5.5" cy="10.5" r="2.5"/><path d="M7.3 8.7 L13 3 M11 5 L12.5 6.5"/>', 12),
-  check: icon('<path d="M3.5 8.5 L6.5 11.5 L12.5 4.5"/>', 12)
+  check: icon('<path d="M3.5 8.5 L6.5 11.5 L12.5 4.5"/>', 12),
+  info: icon('<circle cx="8" cy="8" r="6"/><path d="M8 7.5 V11 M8 5 V5.01"/>'),
+  warning: icon('<path d="M8 2.2 L14.3 13.2 H1.7 Z"/><path d="M8 6.5 V9.3 M8 11.3 V11.31"/>')
 }
