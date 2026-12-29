@@ -42,11 +42,11 @@ share link: `orca://plugins/bautistapessagno.linear-issues?catalog=community`
   told which issue to work on. Both are named after the issue. If the issue already has a workspace,
   the button opens that one. An issue starts in the Orca project that has the name of one of its
   labels, or else of its Linear team. If neither has one, you pick the team's project the first
-  time. So when two projects share a team, give the issues of one of them a label with that
-  project's name. The arrow beside the button picks another project for a single issue and its
-  sub-issues, except those whose own label names one. The start message and the agent are in the
-  plugin's settings. Whether the agent opens as a chat or in a terminal follows your choice for
-  it in Orca.
+  time. The arrow beside the button picks another project for every issue of the team, on this
+  computer. A label is the way to make an exception, so when two projects share a team, give the
+  issues of one of them a label with that project's name. Such an issue has no arrow. If its labels
+  fit two projects, the button asks each time. The start message and the agent are in the plugin's settings. Whether the
+  agent opens as a chat or in a terminal follows your choice for it in Orca.
 - **A full tab**: press the count in the status bar, or `Ctrl+Alt+L` (`⌘⌥L` on a Mac). It shows
   the list over the full width, the list with the open issue beside it, or a board with a column of
   cards for each status. Drag a card to another column to change its status in Linear. Orca's right

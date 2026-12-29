@@ -20,39 +20,34 @@ test('asks once where a team’s issues start, and remembers it', async ({ panel
   await expect(panel.menu).toContainText('Where do DES issues start?')
   await panel.item('Website').click()
   await expect(panel.toast).toHaveText('Started DES-5 in Website')
-  expect(panel.inputs('work.pick')).toMatchObject([{ key: 'DES-5', projectId: 'repo-website', scope: 'team' }])
+  expect(panel.inputs('work.pick')).toMatchObject([{ key: 'DES-5', projectId: 'repo-website' }])
   await expect(panel.button('Start in Website')).toBeVisible()
 })
 
-test('another project can be picked for one issue, or for the whole team', async ({ panel }) => {
+test('picking another project once moves the whole team there', async ({ panel }) => {
   await panel.open()
   await panel.openIssue('ENG-2')
-  await panel.button('Pick another project').click()
-  await expect(panel.menu).toContainText('ENG-2 and its sub-issues start in')
+  await panel.button('Pick another project for every ENG issue').click()
+  await expect(panel.menu).toContainText('Every ENG issue starts in')
   await panel.item('Tools').click()
+  await expect(panel.toast).toHaveText('ENG issues now start in Tools')
   await expect(panel.button('Start in Tools')).toBeEnabled()
-  await panel.button('Pick another project').click()
-  await panel.item('Start them in Tools').click()
-  await expect.poll(() => panel.inputs('work.pick').map((i) => [i.projectId, i.scope])).toEqual([['repo-tools', 'issue'], ['repo-tools', 'team']])
+  expect(panel.inputs('work.start')).toEqual([])
   await panel.back.click()
   await panel.openIssue('ENG-3')
   await expect(panel.button('Start in Tools')).toBeVisible()
 })
 
-test('a label names the project for its issue, and never moves the whole team there', async ({ panel }) => {
+test('a label decides for its issue, and leaves nothing to pick', async ({ panel }) => {
   panel.linear.find('ENG-2').labels = [{ id: 'label-website', name: 'Website', color: null }]
   await panel.open()
   await panel.openIssue('ENG-2')
-  await expect(panel.button('Start in Website')).toBeVisible()
-  await panel.button('Pick another project').click()
-  await expect(panel.menu).toContainText('ENG-2 and its sub-issues start in')
-  await expect(panel.menu).not.toContainText('Every ENG issue')
-  await panel.item('Website').click()
-  await expect.poll(() => panel.inputs('work.find').length).toBe(2)
-  await expect(panel.button('Start in Website')).toBeEnabled()
-  await panel.button('Pick another project').click()
-  await expect(panel.menu).toContainText('ENG-2 and its sub-issues start in')
-  await expect(panel.menu).not.toContainText('Every ENG issue')
+  await expect(panel.button('Start in Website')).toHaveAttribute('title', /Its label decides the project/)
+  await expect(panel.button('Pick another project')).toHaveCount(0)
+  await panel.back.click()
+  await panel.openIssue('ENG-3')
+  await expect(panel.button('Start in Engineering')).toBeVisible()
+  await expect(panel.button('Pick another project')).toBeVisible()
 })
 
 test('follows a label that was added in Linear while the issue is open', async ({ panel }) => {
@@ -65,7 +60,7 @@ test('follows a label that was added in Linear while the issue is open', async (
   await expect(panel.button('Start in Website')).toBeEnabled()
 })
 
-test('asks where an issue starts when its labels name two projects', async ({ panel }) => {
+test('asks each time where an issue starts when its labels name two projects', async ({ panel }) => {
   panel.linear.find('DES-5').labels = ['Website', 'Tools'].map((name) => ({ id: `label-${name}`, name, color: null }))
   await panel.open()
   await panel.openIssue('DES-5')
@@ -73,7 +68,9 @@ test('asks where an issue starts when its labels name two projects', async ({ pa
   await expect(panel.menu).toContainText('Where does DES-5 start?')
   await panel.item('Tools').click()
   await expect(panel.toast).toHaveText('Started DES-5 in Tools')
-  expect(panel.inputs('work.pick')).toMatchObject([{ key: 'DES-5', projectId: 'repo-tools', scope: 'issue' }])
+  expect(option(made(panel)[0], '--repo')).toBe('id:repo-tools')
+  expect(panel.inputs('work.pick')).toEqual([])
+  await expect(panel.button('Start in…')).toBeEnabled()
 })
 
 test('nothing can start while another project is being picked', async ({ panel }) => {

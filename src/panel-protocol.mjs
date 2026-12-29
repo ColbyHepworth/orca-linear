@@ -17,8 +17,8 @@
 //   avatar           { url }                    → { url, dataUrl }
 //   keys.add         { key }                    → { id, name }
 //   keys.remove      { workspace }              → { ok }
-//   work.find        { workspace, key, title, url, branchName, labels } → { workspaces, projects, project, teamProjectId, byLabel, pickFor }
-//   work.pick        { workspace, key, projectId, scope: 'issue' | 'team' } → { project }
+//   work.find        { workspace, key, title, url, branchName, labels } → { workspaces, projects, project, byLabel }
+//   work.pick        { workspace, key, projectId } → { project }, for the issue's whole team
 //   work.open        { workspaceId }            → { created }
 //   work.start       { …work.find, projectId } → { created, started, named, workspace, project }
 //

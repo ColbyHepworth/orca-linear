@@ -64,11 +64,19 @@ export function createStartButton() {
       workRow = h('div', { class: 'work' }, open.map((w) => h('button', { class: 'btn', title: `${w.name} (${w.branch})`, onclick: () => openWork(w.id) }, glyph(ICONS.branch), h('span', { class: 'clip', text: open.length > 1 ? `Open ${w.name}` : 'Open workspace' }))))
     } else if (work?.projects?.length) {
       const disabled = Boolean(work.picking)
+      const { project, byLabel } = work
+      const { team } = startTarget()
+      const about = project
+        ? `Make a workspace in ${project.name} and start a chat on ${issue.key}${byLabel ? '. Its label decides the project.' : ''}`
+        : byLabel
+          ? `The labels of ${issue.key} fit more than one project. Pick where it starts.`
+          : `Pick the project that ${team} issues start in`
+      const another = `Pick another project for every ${team} issue`
       workRow = h(
         'div',
         { class: 'work split' },
-        h('button', { class: 'btn', id: 'start', disabled, title: work.project ? `Make a workspace in ${work.project.name} and start a chat on ${issue.key}` : `Pick the project ${issue.key} belongs to`, onclick: (e) => (work.project ? startWork(startTarget(), work.project.id) : firstProjectMenu(e.currentTarget)) }, glyph(ICONS.branch), h('span', { class: 'clip', text: work.project ? `Start in ${work.project.name}` : 'Start in…' })),
-        work.project ? h('button', { class: 'btn', id: 'p-project', disabled, title: 'Pick another project', 'aria-label': 'Pick another project', onclick: (e) => projectForIssueMenu(e.currentTarget) }, glyph(ICONS.chevronDown)) : null
+        h('button', { class: 'btn', id: 'start', disabled, title: about, onclick: (e) => (project ? startWork(startTarget(), project.id) : firstProjectMenu(e.currentTarget)) }, glyph(ICONS.branch), h('span', { class: 'clip', text: project ? `Start in ${project.name}` : 'Start in…' })),
+        project && !byLabel ? h('button', { class: 'btn', id: 'p-project', disabled, title: another, 'aria-label': another, onclick: (e) => teamProjectMenu(e.currentTarget) }, glyph(ICONS.chevronDown)) : null
       )
     } else if (work?.error) {
       workRow = h('div', { class: 'work' }, h('span', { class: 'hint', text: `Can't start work: ${work.error}` }))
@@ -87,12 +95,12 @@ export function createStartButton() {
   // `target` is the issue as it was when its button was pressed: another one may be open by now.
   const startTarget = () => ({ ...workInput(), team: issue.team?.key ?? issue.key.split('-')[0] })
 
-  async function startWork(target, projectId, { pickFor = null } = {}) {
+  async function startWork(target, projectId, { remember = false } = {}) {
     if (starting.has(target.key)) return
     starting.add(target.key)
     draw()
     try {
-      if (pickFor) await request('work.pick', { ...target, projectId, scope: pickFor })
+      if (remember) await request('work.pick', { ...target, projectId })
       const result = await request('work.start', { ...target, projectId })
       if (!result.created) toast('Opened the workspace that is already on it')
       else if (!result.started) toast(`Made the workspace in ${result.project}, but its chat did not start. Start one there.`, true)
@@ -105,28 +113,26 @@ export function createStartButton() {
     }
   }
 
-  const projectItems = () => work.projects.map((p) => ({ value: { projectId: p.id, scope: 'issue' }, label: p.name, icon: ICONS.project, selected: p.id === work.project?.id }))
+  const projectItems = () => work.projects.map((p) => ({ value: p.id, label: p.name, icon: ICONS.project, selected: p.id === work.project?.id }))
 
-  // No project is known yet. The worker says whether the pick is for the team from then on, or only for this issue.
+  // No project is known yet. The answer is the team's from then on, unless the issue's labels are what left it open.
   function firstProjectMenu(anchor) {
     const target = startTarget()
-    const { pickFor } = work
-    openMenu(anchor, [{ head: true, label: pickFor === 'team' ? `Where do ${target.team} issues start?` : `Where does ${target.key} start?` }, ...projectItems()], ({ projectId }) => startWork(target, projectId, { pickFor }))
+    const { byLabel } = work
+    openMenu(anchor, [{ head: true, label: byLabel ? `Where does ${target.key} start?` : `Where do ${target.team} issues start?` }, ...projectItems()], (projectId) => startWork(target, projectId, { remember: !byLabel }))
   }
 
-  function projectForIssueMenu(anchor) {
+  function teamProjectMenu(anchor) {
     const target = startTarget()
-    const before = work
-    const items = [{ head: true, label: `${target.key} and its sub-issues start in` }, ...projectItems()]
-    // A label says where this one issue belongs, which is no reason to move the whole team.
-    if (!work.byLabel && work.project.id !== work.teamProjectId) items.push({ head: true, label: `Every ${target.team} issue` }, { value: { projectId: work.project.id, scope: 'team' }, label: `Start them in ${work.project.name}`, icon: ICONS.project })
-    openMenu(anchor, items, async (pick) => {
+    openMenu(anchor, [{ head: true, label: `Every ${target.team} issue starts in` }, ...projectItems()], async (projectId) => {
       // Until the new project shows, a press would still start in the old one.
+      const before = work
       const picking = { ...before, picking: true }
       work = picking
       draw()
       try {
-        await request('work.pick', { ...target, ...pick })
+        const { project } = await request('work.pick', { ...target, projectId })
+        toast(`${target.team} issues now start in ${project.name}`)
         if (issue) await find()
       } catch (error) {
         toast(error.message, true)

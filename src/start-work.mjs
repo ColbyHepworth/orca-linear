@@ -16,6 +16,7 @@ const CREATE_TIMEOUT_MS = 11 * 60_000
 const LIST_LIMIT = '1000'
 const DELIVERED = ['journaled', 'handed-to-terminal']
 
+const teamOf = (key) => key.split('-')[0]
 const bare = (branch) => String(branch ?? '').replace(/^refs\/heads\//, '')
 const same = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase()
 
@@ -29,7 +30,7 @@ export function isOnIssue(worktree, { key, title, url, branchName }) {
   }
   if (worktree.isMainWorktree) return false
   const branch = bare(worktree.branch)
-  return same(oneLine(worktree.displayName), oneLine(title)) || keyFromBranch(branch, [key.split('-')[0]]) === key || same(branch, branchName)
+  return same(oneLine(worktree.displayName), oneLine(title)) || keyFromBranch(branch, [teamOf(key)]) === key || same(branch, branchName)
 }
 
 // Whether Orca may have made the workspace although the command failed.
@@ -66,7 +67,7 @@ export function createStartWork({ host, run, projects, setting = async () => und
 
   // The project that has the team's name, when there is exactly one.
   const namedAfterTeam = async ({ workspace, key }, repos) => {
-    const team = (await teams().catch(() => [])).find((t) => t.workspaceId === workspace && t.key === key.split('-')[0])
+    const team = (await teams().catch(() => [])).find((t) => t.workspaceId === workspace && t.key === teamOf(key))
     const found = namedLike(repos, [team?.name])
     return found.length === 1 ? found[0] : null
   }
@@ -96,7 +97,7 @@ export function createStartWork({ host, run, projects, setting = async () => und
     if (!AGENT.test(agent)) throw bad('The agent in this plugin’s settings is not a usable name.')
     const template = await setting('startPrompt')
     const prompt = fillPrompt(typeof template === 'string' && template.trim() ? template.trim() : DEFAULT_PROMPT, issue)
-    const { name, branch } = branchFor(issue.title, issue.labels, [issue.key.split('-')[0], ...(await teams().catch(() => [])).map((t) => t.key)])
+    const { name, branch } = branchFor(issue.title, issue.labels, [teamOf(issue.key), ...(await teams().catch(() => [])).map((t) => t.key)])
     let result
     try {
       result = await run(
@@ -127,40 +128,30 @@ export function createStartWork({ host, run, projects, setting = async () => und
 
   return {
     // The workspaces already on this issue, the projects it can start in, and the one it would: the
-    // project picked for it, else the one its label names, else its parent's pick, else its team's.
-    // A picked project that is gone from Orca is asked for again, never replaced by another one, and
-    // so is the project when labels name more than one. `byLabel` says that a label names
-    // the project.
-    // `pickFor` says whether the next pick is for this issue or for its whole team.
+    // one its label names, else the one picked for its team, else the one with the team's name.
+    // `project` is null when the person has to say: labels name more than one, the picked one is gone
+    // from Orca, or the team has none. `byLabel` says that labels decide, so the team's project doesn't count.
     async find(input) {
       const issue = issueOf(input)
-      const [all, repos, pick] = await Promise.all([worktrees(), repositories(), projects.resolve(issue.workspace, issue.key)])
-      const byId = (id) => repos.find((r) => r.id === id)
-      const teamProject = pick.team ? byId(pick.team) : await namedAfterTeam(issue, repos)
+      const [all, repos, picked] = await Promise.all([worktrees(), repositories(), projects.pickedFor(issue.workspace, teamOf(issue.key))])
       const labeled = namedLike(repos, issue.labels)
       const decide = () => {
-        if (pick.own) return byId(pick.own)
         if (labeled.length) return labeled.length === 1 ? labeled[0] : null
-        if (pick.uncertain) return null
-        return pick.parent ? byId(pick.parent) : teamProject
+        return picked ? repos.find((r) => r.id === picked) : namedAfterTeam(issue, repos)
       }
-      const project = decide() ?? null
       return {
         workspaces: all.filter((w) => isOnIssue(w, issue)).map((w) => ({ id: w.id, name: w.displayName, branch: bare(w.branch) })),
         projects: repos,
-        project,
-        teamProjectId: teamProject?.id ?? null,
-        byLabel: labeled.includes(project),
-        pickFor: pick.own || labeled.length || pick.parent || teamProject ? 'issue' : 'team'
+        project: (await decide()) ?? null,
+        byLabel: labeled.length > 0
       }
     },
 
-    // Remembers a project for this issue and its sub-issues, or for its whole team.
+    // Remembers a project for every issue of this issue's team.
     async pick(input = {}) {
       const { workspace, key } = issueOf(input)
-      if (!['issue', 'team'].includes(input.scope)) throw bad('Pick for the issue or for its team.')
       const project = await checkProject(input.projectId)
-      await projects.pick(workspace, input.scope === 'team' ? key.split('-')[0] : key, project.id)
+      await projects.pick(workspace, teamOf(key), project.id)
       return { project }
     },
 
