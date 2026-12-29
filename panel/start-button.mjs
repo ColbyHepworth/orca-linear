@@ -13,31 +13,41 @@ export function createStartButton() {
   let issue = null
   let workspace = null
   let work = null
+  // The labels that `work` was asked with. They can decide the project.
+  let asked = null
 
   // The issue as the page now knows it, or null when none is open.
   function show(next, workspaceId) {
     issue = next ?? null
     workspace = workspaceId
+    if (issue && asked !== null && asked !== labelsOf(issue)) {
+      work = null
+      void find()
+    }
     draw()
   }
 
   function reset() {
     work = null
+    asked = null
     el.replaceChildren()
   }
 
-  const workInput = () => ({ workspace, key: issue.key, title: issue.title, url: issue.url, branchName: issue.branchName ?? null })
+  const labelsOf = ({ labels }) => labels.map((l) => l.name).join('\n')
+  const workInput = () => ({ workspace, key: issue.key, title: issue.title, url: issue.url, branchName: issue.branchName ?? null, labels: issue.labels.map((l) => l.name) })
 
   // Asks where the issue is worked on, or could be.
   async function find() {
     if (!issue) return
     const { key } = issue
+    const labels = (asked = labelsOf(issue))
+    const outdated = () => issue?.key !== key || asked !== labels
     try {
       const found = await request('work.find', workInput())
-      if (issue?.key !== key) return
+      if (outdated()) return
       work = found
     } catch (error) {
-      if (issue?.key !== key) return
+      if (outdated()) return
       work = { error: error.message }
     }
     draw()
@@ -75,7 +85,7 @@ export function createStartButton() {
   }
 
   // `target` is the issue as it was when its button was pressed: another one may be open by now.
-  const startTarget = () => ({ ...workInput(), team: issue.team?.key ?? issue.key.split('-')[0], labels: issue.labels.map((l) => l.name) })
+  const startTarget = () => ({ ...workInput(), team: issue.team?.key ?? issue.key.split('-')[0] })
 
   async function startWork(target, projectId, { pickFor = null } = {}) {
     if (starting.has(target.key)) return
@@ -108,7 +118,8 @@ export function createStartButton() {
     const target = startTarget()
     const before = work
     const items = [{ head: true, label: `${target.key} and its sub-issues start in` }, ...projectItems()]
-    if (work.project.id !== work.teamProjectId) items.push({ head: true, label: `Every ${target.team} issue` }, { value: { projectId: work.project.id, scope: 'team' }, label: `Start them in ${work.project.name}`, icon: ICONS.project })
+    // A label says where this one issue belongs, which is no reason to move the whole team.
+    if (!work.byLabel && work.project.id !== work.teamProjectId) items.push({ head: true, label: `Every ${target.team} issue` }, { value: { projectId: work.project.id, scope: 'team' }, label: `Start them in ${work.project.name}`, icon: ICONS.project })
     openMenu(anchor, items, async (pick) => {
       // Until the new project shows, a press would still start in the old one.
       const picking = { ...before, picking: true }

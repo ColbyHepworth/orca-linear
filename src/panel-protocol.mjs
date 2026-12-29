@@ -17,10 +17,10 @@
 //   avatar           { url }                    → { url, dataUrl }
 //   keys.add         { key }                    → { id, name }
 //   keys.remove      { workspace }              → { ok }
-//   work.find        { workspace, key, title, url, branchName } → { workspaces, projects, project, teamProjectId, pickFor }
+//   work.find        { workspace, key, title, url, branchName, labels } → { workspaces, projects, project, teamProjectId, byLabel, pickFor }
 //   work.pick        { workspace, key, projectId, scope: 'issue' | 'team' } → { project }
 //   work.open        { workspaceId }            → { created }
-//   work.start       { …work.find, labels, projectId } → { created, started, named, workspace, project }
+//   work.start       { …work.find, projectId } → { created, started, named, workspace, project }
 //
 // Writes run only from a panel press; each input is checked against the team's own states and
 // members before the backend sees it.

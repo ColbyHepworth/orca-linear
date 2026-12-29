@@ -1,5 +1,5 @@
 // "Start work" on an issue from the panel. A workspace that is already on the issue opens with
-// `workspace.open`. Otherwise `orca worktree create` makes one in the project picked for the issue
+// `workspace.open`. Otherwise `orca worktree create` makes one in the project the issue belongs to
 // and starts an agent in it that is told which issue to work on; there is no host method that also
 // links the issue and names the branch.
 import { LinearError, bad } from './errors.mjs'
@@ -51,7 +51,8 @@ export function createStartWork({ host, run, projects, setting = async () => und
       key: checkKey(input.key),
       title: oneLine(title).slice(0, MAX_TITLE),
       url: typeof url === 'string' && ISSUE_URL.test(url) ? url : null,
-      branchName: typeof branchName === 'string' ? branchName : null
+      branchName: typeof branchName === 'string' ? branchName : null,
+      labels: Array.isArray(input.labels) ? input.labels : []
     }
   }
 
@@ -61,10 +62,12 @@ export function createStartWork({ host, run, projects, setting = async () => und
     return project
   }
 
+  const namedLike = (repos, names) => repos.filter((r) => names.some((name) => same(oneLine(r.name), oneLine(name))))
+
   // The project that has the team's name, when there is exactly one.
   const namedAfterTeam = async ({ workspace, key }, repos) => {
     const team = (await teams().catch(() => [])).find((t) => t.workspaceId === workspace && t.key === key.split('-')[0])
-    const found = repos.filter((r) => same(oneLine(r.name), oneLine(team?.name)))
+    const found = namedLike(repos, [team?.name])
     return found.length === 1 ? found[0] : null
   }
 
@@ -93,7 +96,7 @@ export function createStartWork({ host, run, projects, setting = async () => und
     if (!AGENT.test(agent)) throw bad('The agent in this plugin’s settings is not a usable name.')
     const template = await setting('startPrompt')
     const prompt = fillPrompt(typeof template === 'string' && template.trim() ? template.trim() : DEFAULT_PROMPT, issue)
-    const { name, branch } = branchFor(issue.title, Array.isArray(input.labels) ? input.labels : [], [issue.key.split('-')[0], ...(await teams().catch(() => [])).map((t) => t.key)])
+    const { name, branch } = branchFor(issue.title, issue.labels, [issue.key.split('-')[0], ...(await teams().catch(() => [])).map((t) => t.key)])
     let result
     try {
       result = await run(
@@ -123,21 +126,32 @@ export function createStartWork({ host, run, projects, setting = async () => und
   }
 
   return {
-    // The workspaces already on this issue, the projects it can start in, and the one it would.
-    // A picked project that is gone from Orca is asked for again, never replaced by another one.
+    // The workspaces already on this issue, the projects it can start in, and the one it would: the
+    // project picked for it, else the one its label names, else its parent's pick, else its team's.
+    // A picked project that is gone from Orca is asked for again, never replaced by another one, and
+    // so is the project when labels name more than one. `byLabel` says that a label names
+    // the project.
     // `pickFor` says whether the next pick is for this issue or for its whole team.
     async find(input) {
       const issue = issueOf(input)
       const [all, repos, pick] = await Promise.all([worktrees(), repositories(), projects.resolve(issue.workspace, issue.key)])
       const byId = (id) => repos.find((r) => r.id === id)
-      const teamProject = pick.teamProjectId ? byId(pick.teamProjectId) : await namedAfterTeam(issue, repos)
-      const project = pick.projectId ? byId(pick.projectId) : teamProject
+      const teamProject = pick.team ? byId(pick.team) : await namedAfterTeam(issue, repos)
+      const labeled = namedLike(repos, issue.labels)
+      const decide = () => {
+        if (pick.own) return byId(pick.own)
+        if (labeled.length) return labeled.length === 1 ? labeled[0] : null
+        if (pick.uncertain) return null
+        return pick.parent ? byId(pick.parent) : teamProject
+      }
+      const project = decide() ?? null
       return {
         workspaces: all.filter((w) => isOnIssue(w, issue)).map((w) => ({ id: w.id, name: w.displayName, branch: bare(w.branch) })),
         projects: repos,
-        project: pick.uncertain ? null : (project ?? null),
+        project,
         teamProjectId: teamProject?.id ?? null,
-        pickFor: pick.projectId || teamProject ? 'issue' : 'team'
+        byLabel: labeled.includes(project),
+        pickFor: pick.own || labeled.length || pick.parent || teamProject ? 'issue' : 'team'
       }
     },
 
