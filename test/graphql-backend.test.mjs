@@ -17,7 +17,7 @@ const node = (over = {}) => ({
 function setup(answer) {
   const api = fakeLinearApi(answer)
   const gql = createGraphqlClient({ fetchImpl: api.fetchImpl })
-  const keys = { list: async () => [{ id: 'ws-acme', name: 'acme' }], get: async (ws) => (ws === 'ws-acme' ? KEY : null) }
+  const keys = { list: async () => [{ id: 'ws-acme', name: 'acme', urlKey: 'acme' }], get: async (ws) => (ws === 'ws-acme' ? KEY : null) }
   return { api, backend: createApiBackend({ keys, gql, now: () => NOW }) }
 }
 
@@ -27,7 +27,7 @@ test('sends the key without Bearer and reads data', async () => {
   assert.equal(api.requests[0].url, 'https://api.linear.app/graphql')
   assert.equal(api.requests[0].key, KEY)
   assert.deepEqual(result.issues[0].cycle, { id: 'c1', number: 12, name: null, startsAt: '2026-03-02T00:00:00Z', endsAt: '2026-03-16T00:00:00Z' })
-  assert.deepEqual(result.issues[0].workspace, { id: 'ws-acme', name: 'acme' })
+  assert.deepEqual(result.issues[0].workspace, { id: 'ws-acme', name: 'acme', urlKey: 'acme' })
   assert.equal(result.issues[0].labels[0].name, 'Bug')
 })
 
@@ -107,6 +107,7 @@ test('teams carry triage and the active cycle', async () => {
   assert.equal(team.triage, true)
   assert.equal(team.activeCycle.number, 4)
   assert.equal(team.workspaceId, 'ws-acme')
+  assert.equal(team.org, 'acme')
 })
 
 test('API keys: checked against Linear, stored per workspace in secrets', async () => {

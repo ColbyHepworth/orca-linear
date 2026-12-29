@@ -167,8 +167,8 @@ export function createApiBackend({ keys, gql, now = Date.now, completedDays = ()
       const cached = teamCache.get(ws)
       if (cached && now() - cached.at < 10 * 60_000) return cached.teams
       const data = await call(ws, `query { teams(first: 100) { nodes { id key name color triageEnabled activeCycle { id number name startsAt endsAt } } } }`)
-      const name = (await workspaceOf(ws)).name
-      const teams = (data.teams?.nodes ?? []).map((t) => ({ id: t.id, key: t.key, name: t.name, color: t.color ?? null, workspaceId: ws, workspaceName: name, triage: Boolean(t.triageEnabled), activeCycle: t.activeCycle ?? null }))
+      const { name, urlKey } = await workspaceOf(ws)
+      const teams = (data.teams?.nodes ?? []).map((t) => ({ id: t.id, key: t.key, name: t.name, color: t.color ?? null, workspaceId: ws, workspaceName: name, org: urlKey?.toLowerCase() ?? null, triage: Boolean(t.triageEnabled), activeCycle: t.activeCycle ?? null }))
       teamCache.set(ws, { at: now(), teams })
       return teams
     },

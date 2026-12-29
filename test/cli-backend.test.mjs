@@ -5,7 +5,7 @@ import { cliRow } from './fixtures.mjs'
 
 const TEAMS = {
   teams: [
-    { id: 'team-eng', name: 'Engineering', key: 'ENG', workspace: { id: 'ws-acme', name: 'acme' } },
+    { id: 'team-eng', name: 'Engineering', key: 'ENG', url: 'https://linear.app/Acme/team/ENG/all', workspace: { id: 'ws-acme', name: 'acme' } },
     { id: 'team-ops', name: 'Ops', key: 'OPS', workspace: { id: 'ws-acme', name: 'acme' } },
     { id: 'team-lab', name: 'Lab', key: 'LAB', workspace: { id: 'ws-home', name: 'home-lab' } }
   ],
@@ -42,6 +42,7 @@ test('lists workspaces and teams from one team list call', async () => {
   const backend = createCliBackend({ run })
   assert.deepEqual(await backend.workspaces(), [{ id: 'ws-acme', name: 'acme' }, { id: 'ws-home', name: 'home-lab' }])
   assert.deepEqual((await backend.teams('ws-home')).map((t) => t.key), ['LAB'])
+  assert.deepEqual((await backend.teams('all')).map((t) => t.org), ['acme', null, null])
   assert.equal(calls.length, 1)
 })
 

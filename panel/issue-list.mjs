@@ -205,7 +205,7 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {}, onScr
           { class: 'line' },
           issue ? glyph(statusGlyph(issue.state?.type, issue.state?.color, statusProgress(issue))) : null,
           h('b', { class: 'num', text: key }),
-          h('span', { class: 'title', text: issue ? issue.title : focus().branch })
+          h('span', { class: 'title', text: issue ? issue.title : (focus().branch ?? focus().name) })
         )
       )
     )

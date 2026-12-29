@@ -45,11 +45,32 @@ for (const [where, open] of [
   })
 }
 
-test('links to another issue and to an email address open', async ({ panel }) => {
-  await read(panel, 'See [Sync in the **background**](<https://linear.app/acme/issue/ENG-23/sync-in-the-background>) or ask sam@example.com.')
+test('a link to an issue opens it in the panel, from the description and from a comment', async ({ panel }) => {
+  await read(panel, 'See [Sync in the **background**](<https://linear.app/acme/issue/ENG-23/sync-in-the-background>).', [{ body: 'Or https://linear.app/home-lab/issue/LAB-6#comment-1' }])
   await description(panel).getByRole('link', { name: 'Sync in the background' }).click()
-  await description(panel).getByRole('link', { name: 'sam@example.com' }).click()
-  await expect.poll(() => panel.opened).toEqual(['https://linear.app/acme/issue/ENG-23/sync-in-the-background', 'mailto:sam@example.com'])
+  await expect(panel.title).toHaveText('Sync in the background')
+  await panel.back.click()
+  await panel.openIssue('ENG-2')
+  await panel.main.locator('.comment').getByRole('link').click()
+  await expect(panel.title).toHaveText('Plot the growth curves')
+  expect(panel.inputs('issue.get').at(-1)).toMatchObject({ workspace: 'ws-home', key: 'LAB-6' })
+  expect(panel.opened).toEqual([])
+})
+
+test('other links open outside the panel', async ({ panel }) => {
+  const links = ['https://linear.app/elsewhere/issue/ENG-1/not-connected', 'https://linear.app/acme/project/offline-sync', 'https://example.com/acme/issue/ENG-1', 'mailto:sam@example.com']
+  await read(panel, links.map((url, i) => `[Link ${i}](${url})`).join(' '))
+  for (let i = 0; i < links.length; i++) await description(panel).getByRole('link', { name: `Link ${i}` }).click()
+  await expect.poll(() => panel.opened).toEqual(links)
+  await expect(panel.title).toHaveText('Show a conflict banner')
+})
+
+test('a linked issue that cannot be read can still be opened in Linear', async ({ panel }) => {
+  await read(panel, '[Gone](https://linear.app/acme/issue/ENG-404/gone)')
+  await description(panel).getByRole('link', { name: 'Gone' }).click()
+  await expect(panel.main).toContainText('That issue was not found.')
+  await panel.button('Open in Linear').click()
+  await expect.poll(() => panel.opened).toEqual(['https://linear.app/acme/issue/ENG-404/gone'])
 })
 
 test('a folded section starts closed, and opens and closes with a click', async ({ panel }) => {

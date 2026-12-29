@@ -32,9 +32,11 @@ share link: `orca://plugins/bautistapessagno.linear-issues?catalog=community`
 - A project filter and a filter box. Press Enter in it to search all of Linear.
 - The issue of the Orca workspace you have open is pinned at the top and marked in the list. It is
   read from the issue linked to the workspace, from the branch name, such as `pat/eng-142-fix-sync`,
-  or from the workspace's name.
+  or from the workspace's name. When you go to another Orca workspace, the sidebar shows its issue, or
+  the list if it has none. An issue you opened yourself stays until then, and so does a comment you
+  haven't sent, also after that.
 - **Issue details** in the panel: description, sub-issues, relations, links and comments.
-  **Open in Linear** opens it in your browser.
+  **Open in Linear** opens it in your browser. A link to another issue opens it in the panel.
 - **Changes**: status, priority, assignee and new comments, sent to Linear when you pick them.
 - **Start work**: one press makes an Orca workspace for the issue and starts a chat in it that is
   told which issue to work on. Both are named after the issue. If the issue already has a workspace,

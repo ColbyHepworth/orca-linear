@@ -1,28 +1,27 @@
 // Draws the formatted text of a description or a comment. Text reaches the page through textContent
-// only, and a link only opens outside the panel.
+// only, and a link goes to `onLink` with its address.
 import { glyph, h } from './dom.mjs'
 import { ICONS, readable } from './glyphs.mjs'
 import { parseMarkdown } from './markdown.mjs'
-import { openExternal } from './orca-bridge.mjs'
 
 const INLINE_TAGS = { b: 'strong', i: 'em', s: 's' }
-
-function drawInline(nodes) {
-  return nodes.map((n) => {
-    if (n.t === 'text') return n.text
-    if (n.t === 'br') return h('br')
-    if (n.t === 'code') return h('code', { text: n.text })
-    if (n.t === 'link') return h('a', { href: '#', title: n.href, onclick: (e) => (e.preventDefault(), openExternal(n.href)) }, drawInline(n.children))
-    return h(INLINE_TAGS[n.t], {}, drawInline(n.children))
-  })
-}
 
 const plainText = (nodes) => nodes.map((n) => n.text ?? plainText(n.children ?? [])).join('')
 
 // `openFolds` is a set that remembers which folded sections are open, so that drawing the same text
 // again leaves them open. `place` tells this text apart from the others that share the set.
-export function formattedText(source, { openFolds = new Set(), place = '', cutShort = false } = {}) {
+export function formattedText(source, { onLink, openFolds = new Set(), place = '', cutShort = false }) {
   const seen = new Map()
+
+  function drawInline(nodes) {
+    return nodes.map((n) => {
+      if (n.t === 'text') return n.text
+      if (n.t === 'br') return h('br')
+      if (n.t === 'code') return h('code', { text: n.text })
+      if (n.t === 'link') return h('a', { href: '#', title: n.href, onclick: (e) => (e.preventDefault(), onLink(n.href)) }, drawInline(n.children))
+      return h(INLINE_TAGS[n.t], {}, drawInline(n.children))
+    })
+  }
 
   function drawFold(b) {
     const title = plainText(b.title)

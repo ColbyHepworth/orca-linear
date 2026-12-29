@@ -93,9 +93,9 @@ export function madeUpLinear() {
     find,
     details,
     teams: [
-      { ...TEAM_ENG, workspaceId: WS_ACME.id, workspaceName: WS_ACME.name },
-      { ...TEAM_DES, workspaceId: WS_ACME.id, workspaceName: WS_ACME.name },
-      { ...TEAM_LAB, workspaceId: WS_HOME.id, workspaceName: WS_HOME.name }
+      { ...TEAM_ENG, workspaceId: WS_ACME.id, workspaceName: WS_ACME.name, org: 'acme' },
+      { ...TEAM_DES, workspaceId: WS_ACME.id, workspaceName: WS_ACME.name, org: 'acme' },
+      { ...TEAM_LAB, workspaceId: WS_HOME.id, workspaceName: WS_HOME.name, org: 'home-lab' }
     ],
     projects: [
       { id: SYNC.id, name: SYNC.name, workspaceId: WS_ACME.id, teamIds: [TEAM_ENG.id] },

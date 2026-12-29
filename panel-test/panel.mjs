@@ -24,7 +24,7 @@ const THEMES = {
 
 // Runs in the page before the panel does. Orca rejects a request it cannot deliver; the panel's own
 // handlers never reject.
-function stubOrca({ stored, place, theme, themes }) {
+function stubOrca({ place, theme, themes }) {
   const listeners = new Map()
   const on = (name, fn) => {
     listeners.set(name, [...(listeners.get(name) ?? []), fn])
@@ -51,7 +51,7 @@ function stubOrca({ stored, place, theme, themes }) {
       on
     },
     on,
-    storage: { get: async (key) => stored[key] ?? null, set: async (key, value) => void (await record('saved', { [key]: value })) },
+    storage: { get: (key) => window.panelStored(key), set: async (key, value) => void (await record('saved', { [key]: value })) },
     document: { get: async () => ({}), getViewState: () => place, setViewState: (value) => void record('places', value) },
     shell: { openExternal: async (url) => void (await record('opened', url)) }
   })
@@ -130,9 +130,12 @@ export class Panel {
       return route.fulfill({ contentType: type, body: await readFile(new URL(`.${pathname}`, ROOT)) })
     })
     await page.exposeFunction('panelRequest', (name, input) => this.#request(name, input))
+    // What the panel saved is still there when Orca loads it again.
+    const before = { ui, ...stored }
+    await page.exposeFunction('panelStored', (key) => this.lastSaved(key) ?? before[key] ?? null)
     await page.exposeFunction('panelRecord', (kind, value) => void this[kind].push(value))
     await page.clock.install({ time: NOW })
-    await page.addInitScript(stubOrca, { stored: { ui, ...stored }, place, theme, themes: THEMES })
+    await page.addInitScript(stubOrca, { place, theme, themes: THEMES })
     await page.goto(`${ORIGIN}/${path}`)
   }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { branchFor, dueState, focusedKey, groupIssues, keyFromBranch, sortIssues, statusBarView, matchesText, isOpen } from '../src/model.mjs'
+import { branchFor, dueState, focusedKey, groupIssues, keyFromBranch, issueInLink, sortIssues, statusBarView, matchesText, isOpen } from '../src/model.mjs'
 import { issue } from './fixtures.mjs'
 
 const NOW = Date.parse('2026-03-10T12:00:00Z')
@@ -138,6 +138,12 @@ test('a branch name never reads as an issue of a known team', () => {
     assert.equal(made.name, name)
     assert.equal(keyFromBranch(made.branch, teams), null)
   }
+})
+
+test('the issue that a link leads to', () => {
+  for (const end of ['', '/', '/sync-in-the-background', '?a=1', '#comment-1', '/sync#comment-1']) assert.deepEqual(issueInLink(`https://linear.app/acme/issue/ENG-23${end}`), { org: 'acme', key: 'ENG-23' }, end)
+  assert.deepEqual(issueInLink('https://linear.app/Acme/issue/eng-23'), { org: 'acme', key: 'ENG-23' })
+  for (const url of ['https://linear.app/acme/project/sync', 'https://linear.app/acme/issue/ENG-23x', 'https://example.com/acme/issue/ENG-23', 'https://linear.app.example.com/acme/issue/ENG-23', 'mailto:a@example.com', null]) assert.equal(issueInLink(url), null, String(url))
 })
 
 test('the focused workspace’s issue: its key first, then the listed issue it is named after', () => {
