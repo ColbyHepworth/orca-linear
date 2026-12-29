@@ -110,10 +110,14 @@ in the panel.
 
 ## Development
 
-Plain `.mjs`, no build step and no dependencies.
+Plain `.mjs`, no build step. The plugin has no dependencies; the panel's tests need Playwright
+(`npm install`) and Google Chrome.
 
 ```sh
-node --test                      # or: orca plugin test .
+npm test                         # both sets of tests
+node --test                      # everything but the panel; or: orca plugin test .
+npx playwright test              # the panel, in Chrome
+npm run test:pictures            # pictures before and after, see panel-test/pictures.config.mjs
 orca plugin validate .
 orca plugin check .
 orca plugin dev watch . --check --shot .orca/shots

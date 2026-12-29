@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../panel/panel.css" />
+    <style>
+      body { flex-direction: row; }
+      main, section { flex: 1; min-width: 0; overflow-y: auto; }
+    </style>
+  </head>
+  <body>
+    <main></main>
+    <section aria-label="Issue"></section>
+    <script type="module">
+      import { createIssueList } from '../panel/issue-list.mjs'
+      import { createIssuePage } from '../panel/issue-page.mjs'
+      import { loadWorkspaces } from '../panel/linear-data.mjs'
+
+      const issuePage = createIssuePage()
+      const list = createIssueList({ onOpen: issuePage.open, onSettings: () => {} })
+      document.querySelector('main').append(list.el)
+      document.querySelector('section').append(issuePage.el)
+      await list.restore()
+      await loadWorkspaces()
+      await list.start()
+    </script>
+  </body>
+</html>

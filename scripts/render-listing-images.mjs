@@ -19,7 +19,7 @@ import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { dirname, join, normalize } from 'node:path'
+import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import activate from '../worker.mjs'
@@ -293,10 +293,11 @@ const server = createServer(async (req, res) => {
     }
     if (rest === 'panel/index.html') return send(200, 'text/html; charset=utf-8', panelDoc(id))
     const file = normalize(join(ROOT, rest))
-    // The panel's modules, and the shared model it imports from src/.
+    // The panel's modules and styles, and the shared model it imports from src/.
     const served = ['panel', 'src'].some((dir) => file.startsWith(join(ROOT, dir) + '/'))
-    if (!served || !file.endsWith('.mjs')) return send(404, 'text/plain', 'not found')
-    return send(200, 'text/javascript; charset=utf-8', readFileSync(file))
+    const type = { '.mjs': 'text/javascript', '.css': 'text/css' }[extname(file)]
+    if (!served || !type) return send(404, 'text/plain', 'not found')
+    return send(200, `${type}; charset=utf-8`, readFileSync(file))
   } catch (error) {
     send(500, 'text/plain', String(error?.stack ?? error))
   }
