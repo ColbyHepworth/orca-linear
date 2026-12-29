@@ -82,18 +82,24 @@ state's position.
 
 Each row: priority glyph, identifier, status glyph, title, assignee avatar; a second line with
 labels, project, cycle, estimate and due date (overdue in red). The focused workspace's issue
-(issue key parsed from `workspace.readContext().branch`) gets a branch mark and a pinned strip at
-the top.
+(the linked issue, else the issue key parsed from `workspace.readContext().branch`, else the name)
+gets a branch mark and a pinned strip at the top.
 
 Detail: status, priority and assignee pickers, labels, project, cycle, estimate, due date,
 description (markdown rendered as text nodes, never HTML), sub-issues, relations, links,
 comments, and a comment box. "Open in Linear" calls `shell.openExternal` on a press.
 
-Start work: when an Orca workspace's branch contains the issue key (or equals the issue's
-`branchName`), "Open workspace" calls `workspace.open`. Otherwise "New workspace" runs
-`orca worktree create --name <key> --branch <branchName> --linear-issue <key> --activate
---no-parent` from the focused workspace's folder, so Orca picks that repository. Hidden when no
-workspace is focused.
+Start work: a workspace is on an issue when Orca links it to that issue. Without a link, a
+workspace named after the issue counts, and so does a branch that contains the issue key or equals
+the issue's `branchName`. "Open workspace" then calls `workspace.open`. Otherwise "Start in <project>"
+runs `orca worktree create --repo <project> --linear-issue <url> --agent <agent> --prompt <message>
+--activate --no-parent`, with a folder and branch named after the title, and then names the
+workspace and the chat after it. A second press during a start gets the first one's answer.
+
+Linear does not say which Orca project an issue belongs to. A team starts in the project that has its
+name. For a team without one, the person picks a project once. They can pick another for one issue,
+which its sub-issues follow. The picks are in `orca.storage` under `startProjects`. When a picked
+parent cannot be read, or a picked project is gone from Orca, the button names no project and asks.
 
 ### Cache and refresh
 

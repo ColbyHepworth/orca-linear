@@ -11,7 +11,7 @@ test('derives the CLI of the Orca that runs the worker on macOS', () => {
 
 test('derives the CLI next to the executable on Linux and Windows', () => {
   assert.equal(candidatePaths({ execPath: '/opt/Orca/orca', platform: 'linux', env: {}, home: '/home/pat' })[0], '/opt/Orca/resources/bin/orca')
-  assert.equal(candidatePaths({ execPath: 'C:\\Program Files\\Orca\\Orca.exe', platform: 'win32', env: {}, home: 'C:\\Users\\pat' })[0], 'C:\\Program Files\\Orca\\resources\\bin\\orca.cmd')
+  assert.equal(candidatePaths({ execPath: 'C:\\Program Files\\Orca\\Orca.exe', platform: 'win32', env: {}, home: 'C:\\Users\\pat' })[0], 'C:\\Program Files\\Orca\\resources\\bin\\orca.exe')
 })
 
 test('the setting comes first, then the derived path, PATH and well-known places', () => {

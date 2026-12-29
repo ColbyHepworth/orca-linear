@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dueState, groupIssues, keyFromBranch, sortIssues, statusBarView, matchesText, isOpen } from '../src/model.mjs'
+import { branchFor, dueState, focusedKey, groupIssues, keyFromBranch, sortIssues, statusBarView, matchesText, isOpen } from '../src/model.mjs'
 import { issue } from './fixtures.mjs'
 
 const NOW = Date.parse('2026-03-10T12:00:00Z')
@@ -97,4 +97,38 @@ test('text search matches key, title, labels and project', () => {
 test('open means not completed, canceled or duplicate', () => {
   assert.equal(isOpen(issue({ state: { type: 'started' } })), true)
   assert.equal(isOpen(issue({ state: { type: 'duplicate' } })), false)
+})
+
+test('names a folder and a branch after the title, without the key', () => {
+  assert.deepEqual(branchFor('Start a chat on an issue with one press'), { name: 'start-a-chat-on-an-issue-with-one-press', branch: 'feat/start-a-chat-on-an-issue-with-one-press' })
+  assert.deepEqual(branchFor("Pat's café: don't lose “edits”", ['Bug']), { name: 'pats-cafe-dont-lose-edits', branch: 'fix/pats-cafe-dont-lose-edits' })
+  assert.equal(branchFor('Update everything', ['chore']).branch, 'chore/update-everything')
+  assert.equal(branchFor('A title that goes on for much longer than a folder name should').name, 'a-title-that-goes-on-for-much-longer')
+  assert.equal(branchFor('同期を直す').name, 'issue')
+})
+
+test('a branch name never reads as an issue of a known team', () => {
+  const teams = ['STAT', 'DS']
+  const names = {
+    'Show stat 3 times faster': 'show-stat-times-faster',
+    'Follow up on DS 30': 'follow-up-on-ds',
+    'Follow up on DS_30 now': 'follow-up-on-ds-now',
+    'Follow up on DS\u201130': 'follow-up-on-ds',
+    'Follow up on DS-30': 'follow-up-on',
+    'Stat 3 4 5th': 'stat',
+    'Read UTF-8 in 3 steps': 'read-utf-8-in-3-steps'
+  }
+  for (const [title, name] of Object.entries(names)) {
+    const made = branchFor(title, [], teams)
+    assert.equal(made.name, name)
+    assert.equal(keyFromBranch(made.branch, teams), null)
+  }
+})
+
+test('the focused workspace’s issue: its key first, then the listed issue it is named after', () => {
+  const issues = [{ key: 'ENG-1', title: 'Made up' }]
+  assert.equal(focusedKey({ key: 'ENG-9', name: 'Made up' }, issues), 'ENG-9')
+  assert.equal(focusedKey({ key: null, name: 'Made up' }, issues), 'ENG-1')
+  assert.equal(focusedKey({ key: null, name: 'main' }, issues), null)
+  assert.equal(focusedKey(null, issues), null)
 })

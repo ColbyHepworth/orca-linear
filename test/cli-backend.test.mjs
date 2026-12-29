@@ -183,3 +183,11 @@ test('the runner pipes a comment body on stdin', async () => {
   await createCliRunner({ locate: async () => '/bin/orca', execFileImpl })(['comment'], { stdin: 'hello' })
   assert.equal(written, 'hello')
 })
+
+test('a command that runs out of time is told apart from an error Orca reported', async () => {
+  const limits = []
+  const runner = (error, stdout) => createCliRunner({ locate: async () => '/orca', execFileImpl: (bin, args, options, done) => (limits.push(options.timeout), done(error, stdout, '')) })
+  await assert.rejects(runner(Object.assign(new Error('killed'), { killed: true }), '')(['worktree', 'create'], { timeoutMs: 1234 }), (e) => e.kind === 'timeout')
+  await assert.rejects(runner(new Error('exit 1'), JSON.stringify({ ok: false, error: { code: 'create_failed', message: 'disk full' } }))(['worktree', 'create']), (e) => e.kind === 'error' && e.orcaCode === 'create_failed')
+  assert.deepEqual(limits, [1234, 30_000])
+})

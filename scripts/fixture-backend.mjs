@@ -126,6 +126,12 @@ function all() {
 const scoped = (issues, ws, q) =>
   issues.filter((i) => (ws === 'all' || i.workspace.id === ws) && (!q.team || i.team.id === q.team) && (!q.project || i.project?.id === q.project))
 
+// The Orca commands behind "Start work", with made-up projects; nothing is made.
+export async function fixtureRun(args) {
+  if (args[0] === 'repo') return { repos: ['Acme app', 'Acme website', 'Design system with a rather long name'].map((displayName, i) => ({ id: `repo-${i}`, kind: 'git', displayName })) }
+  return { worktrees: [], worktree: { id: 'made-up' }, launch: { prompt: { outcome: 'journaled' }, outcome: { sessionId: 'made-up' } } }
+}
+
 export function createFixtureSelector({ config = {} } = {}) {
   const keyed = config.noKeys ? [] : [ACME]
   return {

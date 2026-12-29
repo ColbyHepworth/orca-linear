@@ -1,7 +1,8 @@
 // Finds the `orca` executable from inside a plugin worker. The worker runs as Orca's own helper
 // process with a reduced environment (HOME, PATH, TMPDIR), so the surest path is the CLI shipped
 // in the Orca that runs it: Orca.app/Contents/Resources/bin/orca on macOS, resources/bin/orca
-// next to the executable elsewhere. See docs/research/linear-backends.md.
+// next to the executable elsewhere. On Windows it is orca.exe: Node refuses to start the orca.cmd
+// beside it without a shell. See docs/research/linear-backends.md.
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { LinearError, MESSAGES } from './errors.mjs'
@@ -14,12 +15,12 @@ function derived(execPath, platform) {
   }
   const sep = platform === 'win32' ? '\\' : '/'
   const dir = execPath.slice(0, execPath.lastIndexOf(sep))
-  return dir ? [dir, 'resources', 'bin', platform === 'win32' ? 'orca.cmd' : 'orca'].join(sep) : null
+  return dir ? [dir, 'resources', 'bin', platform === 'win32' ? 'orca.exe' : 'orca'].join(sep) : null
 }
 
 export function candidatePaths({ setting, execPath = process.execPath, platform = process.platform, env = process.env, home = env.HOME ?? '' }) {
   const sep = platform === 'win32' ? '\\' : '/'
-  const name = platform === 'win32' ? 'orca.cmd' : 'orca'
+  const name = platform === 'win32' ? 'orca.exe' : 'orca'
   const onPath = String(env.PATH ?? env.Path ?? '')
     .split(platform === 'win32' ? ';' : ':')
     .filter(Boolean)
@@ -28,7 +29,7 @@ export function candidatePaths({ setting, execPath = process.execPath, platform 
     platform === 'darwin'
       ? ['/Applications/Orca.app/Contents/Resources/bin/orca', `${home}/Applications/Orca.app/Contents/Resources/bin/orca`, '/usr/local/bin/orca', `${home}/.local/bin/orca`]
       : platform === 'win32'
-        ? [`${env.LOCALAPPDATA ?? `${home}\\AppData\\Local`}\\Programs\\Orca\\resources\\bin\\orca.cmd`]
+        ? [`${env.LOCALAPPDATA ?? `${home}\\AppData\\Local`}\\Programs\\Orca\\resources\\bin\\orca.exe`]
         : ['/usr/local/bin/orca', '/usr/bin/orca', `${home}/.local/bin/orca`, '/opt/Orca/resources/bin/orca']
   const all = [typeof setting === 'string' && setting.trim() ? setting.trim() : null, derived(execPath, platform), ...onPath, ...wellKnown]
   return [...new Set(all.filter(Boolean))]
@@ -36,7 +37,11 @@ export function candidatePaths({ setting, execPath = process.execPath, platform 
 
 const versionProbe = (path) =>
   new Promise((resolve) => {
-    execFile(path, ['--version'], { timeout: 10_000, windowsHide: true }, (error, stdout) => resolve(!error && /\d+\.\d+/.test(String(stdout))))
+    try {
+      execFile(path, ['--version'], { timeout: 10_000, windowsHide: true }, (error, stdout) => resolve(!error && /\d+\.\d+/.test(String(stdout))))
+    } catch {
+      resolve(false)
+    }
   })
 
 export async function locateOrca({ exists = existsSync, probe = versionProbe, ...options } = {}) {

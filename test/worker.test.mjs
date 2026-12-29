@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { DEFAULT_AGENT, DEFAULT_PROMPT } from '../src/start-work.mjs'
 import activate, { deactivate } from '../worker.mjs'
 import { fakeSecrets, fakeSettings, fakeStorage } from './fakes.mjs'
 import { cliRow } from './fixtures.mjs'
@@ -34,7 +35,7 @@ test('answers every panel request', () => {
   deactivate()
   assert.deepEqual([...handlers.keys()].sort(), [
     'app.state', 'avatar', 'focus.get', 'issue.comment', 'issue.get', 'issue.update', 'issues.list', 'issues.search',
-    'keys.add', 'keys.remove', 'projects.list', 'team.meta', 'teams.list', 'work.find', 'work.open', 'work.start'
+    'keys.add', 'keys.remove', 'projects.list', 'team.meta', 'teams.list', 'work.find', 'work.open', 'work.pick', 'work.start'
   ])
 })
 
@@ -58,5 +59,7 @@ test('the manifest: panel, status bar item, settings and access', () => {
   const settings = Object.fromEntries(manifest.contributes.settings.map((s) => [s.key, s]))
   assert.deepEqual(settings.backend.enum, ['auto', 'cli', 'api'])
   assert.equal(settings.notifyAssigned.default, false)
+  assert.equal(settings.startPrompt.default, DEFAULT_PROMPT)
+  assert.equal(settings.startAgent.default, DEFAULT_AGENT)
   assert.equal(settings.refreshMinutes.default, 5)
 })

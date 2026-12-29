@@ -208,6 +208,10 @@
       button.prop:hover { background: var(--hover); }
       .prop.quiet { color: var(--subtle); }
       .work { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 14px 4px; }
+      .work .btn { min-width: 0; max-width: 100%; }
+      .work .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .work.split { flex-wrap: nowrap; gap: 2px; }
+      .work.split .btn:not(:first-child) { flex: none; padding: 0 5px; }
       .work .hint { color: var(--subtle); font-size: 11.5px; }
       section.part { margin: 14px 14px 0; display: grid; gap: 6px; }
       section.part > h4 { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }

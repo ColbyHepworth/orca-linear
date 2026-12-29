@@ -14,21 +14,21 @@ const LIST_LIMIT = 250
 const TEAMS_TTL_MS = 10 * 60_000
 
 // Runs one `orca` command and returns its `result`. Arguments go straight to execFile (no
-// shell); `stdin` carries a comment body and `cwd` picks the folder (start work). The executable
-// is found once and found again if it disappears (Orca moved or updated).
+// shell); `stdin` carries a comment body and `timeoutMs` allows a slow command more time. The
+// executable is found once and found again if it disappears (Orca moved or updated).
 export function createCliRunner({ locate, execFileImpl = execFile, timeoutMs = TIMEOUT_MS }) {
   let path = null
   const resolve = async () => (path ??= await locate())
 
-  const once = (bin, args, stdin, cwd) =>
+  const once = (bin, args, { stdin, timeoutMs: timeout = timeoutMs }) =>
     new Promise((done, fail) => {
-      const child = execFileImpl(bin, [...args, '--json'], { timeout: timeoutMs, maxBuffer: MAX_OUTPUT, windowsHide: true, ...(cwd ? { cwd } : {}) }, (error, stdout, stderr) => {
+      const child = execFileImpl(bin, [...args, '--json'], { timeout, maxBuffer: MAX_OUTPUT, windowsHide: true }, (error, stdout, stderr) => {
         if (error?.code === 'ENOENT') return fail(Object.assign(new Error('missing'), { missing: true }))
         let reply
         try {
           reply = JSON.parse(String(stdout))
         } catch {
-          if (error?.killed) return fail(new LinearError('error', 'The Orca CLI did not answer in time.'))
+          if (error?.killed) return fail(new LinearError('timeout', 'The Orca CLI did not answer in time.'))
           return fail(new LinearError('error', `The Orca CLI failed: ${String(stderr || error?.message || 'no output').trim().slice(0, 300)}`))
         }
         if (reply?.ok) return done(reply.result)
@@ -39,13 +39,13 @@ export function createCliRunner({ locate, execFileImpl = execFile, timeoutMs = T
       }
     })
 
-  const run = async function run(args, { stdin, cwd } = {}) {
+  const run = async function run(args, options = {}) {
     try {
-      return await once(await resolve(), args, stdin, cwd)
+      return await once(await resolve(), args, options)
     } catch (error) {
       if (!error.missing) throw error
       path = null
-      return once(await resolve(), args, stdin, cwd)
+      return once(await resolve(), args, options)
     }
   }
   // Forget the executable, e.g. after the Orca CLI path setting changed.
@@ -53,13 +53,14 @@ export function createCliRunner({ locate, execFileImpl = execFile, timeoutMs = T
   return run
 }
 
+// `orcaCode` marks an error Orca itself reported; without it, what the command did is unknown.
 export function cliError(error) {
   const message = String(error?.message ?? 'The Orca CLI reported an error.')
   const code = String(error?.code ?? '')
   if (/not found|could not find/i.test(message)) return new LinearError('not-found', MESSAGES.notFound)
   if (/not connected|no linear|connect linear|unauthori[sz]ed|not authenticated/i.test(`${code} ${message}`)) return new LinearError('not-connected', MESSAGES.notConnected)
   if (/rate.?limit/i.test(`${code} ${message}`)) return new LinearError('rate-limited', MESSAGES.rateLimited, { retryAfterMs: 60_000 })
-  return new LinearError('error', message.slice(0, 300))
+  return new LinearError('error', message.slice(0, 300), { orcaCode: code || 'unnamed' })
 }
 
 const person = (u) => (u ? { id: u.id, name: u.displayName ?? u.name ?? '', avatarUrl: u.avatarUrl ?? null } : null)

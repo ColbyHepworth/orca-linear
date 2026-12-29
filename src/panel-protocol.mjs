@@ -16,9 +16,10 @@
 //   avatar           { url }                    → { url, dataUrl }
 //   keys.add         { key }                    → { id, name }
 //   keys.remove      { workspace }              → { ok }
-//   work.find        { key, branchName }        → { workspaces, canCreate, repository }
-//   work.open        { workspaceId }            → { opened }
-//   work.start       { key, branchName }        → { opened, created, workspace }
+//   work.find        { workspace, key, title, url, branchName } → { workspaces, projects, project, teamProjectId, pickFor }
+//   work.pick        { workspace, key, projectId, scope: 'issue' | 'team' } → { project }
+//   work.open        { workspaceId }            → { created }
+//   work.start       { …work.find, labels, projectId } → { created, started, named, workspace, project }
 //
 // Writes run only from a panel press; each input is checked against the team's own states and
 // members before the backend sees it.
@@ -82,7 +83,8 @@ export function createPanelHandlers({ selector, store, keys, avatars, startWork,
     } catch {
       teamKeys = undefined
     }
-    return { branch, name: context.displayName ?? null, key: keyFromBranch(branch, teamKeys) }
+    const key = (await startWork.linkedIssue(context.workspaceId).catch(() => null)) ?? keyFromBranch(branch, teamKeys)
+    return { branch, name: context.displayName ?? null, key }
   }
 
   // Each handler's failure becomes `{ error }`.
@@ -192,6 +194,7 @@ export function createPanelHandlers({ selector, store, keys, avatars, startWork,
     },
 
     'work.find': async (input) => startWork.find(input),
+    'work.pick': async (input) => startWork.pick(input),
     'work.open': async (input) => startWork.open(input),
     'work.start': async (input) => startWork.start(input)
   }

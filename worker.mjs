@@ -9,6 +9,7 @@ import { locateOrca } from './src/locate-orca.mjs'
 import { createPanelHandlers } from './src/panel-protocol.mjs'
 import { MINE, createPoller } from './src/poller.mjs'
 import { createBackendSelector } from './src/select-backend.mjs'
+import { createStartProjects } from './src/start-projects.mjs'
 import { createStartWork } from './src/start-work.mjs'
 import { listKey, createIssueStore } from './src/store.mjs'
 
@@ -56,9 +57,11 @@ export default function activate(orca, deps = {}) {
     settings: orca.settings
   })
   let host = orca.host
+  let startRun = run
   if (fixtures) {
     log('using made-up fixture data (.scratch/fixtures.json)')
     selector = fixtureSelector(fixtures)
+    startRun = async (args) => (await import('./scripts/fixture-backend.mjs')).fixtureRun(args)
     keys = { list: async () => selector.keys(), add: async () => ({ id: 'ws-acme', name: 'acme' }), remove: async () => {} }
     host = {
       call: async (method, params) =>
@@ -95,7 +98,20 @@ export default function activate(orca, deps = {}) {
     store,
     keys,
     avatars: deps.avatars ?? createAvatars(),
-    startWork: createStartWork({ host, run }),
+    startWork: createStartWork({
+      host,
+      run: startRun,
+      setting,
+      log,
+      teams: () => selector.teams('all'),
+      projects: createStartProjects({
+        storage,
+        childrenOf: async (workspace, key) => {
+          const { children, more } = await selector.issue(workspace, key)
+          return { keys: children.map((c) => c.key), more: Boolean(more?.children) }
+        }
+      })
+    }),
     host,
     dev: fixtures?.route ?? null
   })
