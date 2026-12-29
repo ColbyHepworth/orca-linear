@@ -1,0 +1,178 @@
+import { MINE, expect, test } from './panel.mjs'
+
+const press = (panel, ...keys) => keys.reduce((before, key) => before.then(() => panel.page.keyboard.press(key)), Promise.resolve())
+
+test('a menu is used from the keyboard', async ({ panel }) => {
+  await panel.open()
+  await panel.openIssue('ENG-1')
+  await panel.main.getByTitle('Change status (S)').click()
+  await expect(panel.menu.locator('.item.active')).toContainText('In Progress')
+  await press(panel, 'ArrowDown', 'ArrowDown', 'ArrowUp', 'Enter')
+  await expect(panel.toast).toHaveText('ENG-1: Status set to In Review')
+})
+
+test('a menu without a filter takes j and k', async ({ panel }) => {
+  await panel.open()
+  await panel.openIssue('ENG-1')
+  await press(panel, 'p')
+  await expect(panel.menu.locator('.item.active')).toContainText('Urgent')
+  await press(panel, 'j', 'j', 'k', 'Enter')
+  await expect(panel.toast).toHaveText('ENG-1: Priority set to High')
+})
+
+test('typing narrows a menu', async ({ panel }) => {
+  await panel.open()
+  await panel.openIssue('ENG-1')
+  await panel.main.getByTitle('Change assignee (A)').click()
+  await expect(panel.menu).toContainText('Team members')
+  await panel.page.keyboard.type('sam')
+  await expect(panel.menu.getByRole('menuitem')).toHaveText([/Sam Example/])
+  await expect(panel.menu).not.toContainText('Team members')
+  await panel.page.keyboard.type('zzz')
+  await expect(panel.menu).toContainText('No match')
+  await press(panel, 'Enter')
+  await expect(panel.menu).toBeVisible()
+})
+
+test('S, P and A open the menus of the issue', async ({ panel }) => {
+  await panel.open()
+  await panel.openIssue('ENG-1')
+  for (const [key, item] of [['s', 'In Progress'], ['p', 'Urgent'], ['a', 'Pat Example']]) {
+    await press(panel, key)
+    await expect(panel.item(item)).toBeVisible()
+    await press(panel, 'Escape')
+    await expect(panel.menu).toBeHidden()
+  }
+})
+
+test('a menu opened with a key shows everything in it', async ({ panel }) => {
+  await panel.open()
+  await panel.openIssue('ENG-1')
+  await press(panel, 's')
+  await expect(panel.menu.getByRole('menuitem')).toHaveCount(7)
+})
+
+test('Escape closes only the menu and goes back to its button', async ({ panel }) => {
+  await panel.open()
+  await panel.openIssue('ENG-1')
+  const status = panel.main.getByTitle('Change status (S)')
+  await status.click()
+  await expect(status).toHaveAttribute('aria-expanded', 'true')
+  await press(panel, 'Escape')
+  await expect(panel.menu).toBeHidden()
+  await expect(status).toBeFocused()
+  await expect(status).toHaveAttribute('aria-expanded', 'false')
+  await expect(panel.title).toBeVisible()
+})
+
+test('a click elsewhere closes a menu, and another button opens its own', async ({ panel }) => {
+  await panel.open()
+  await panel.shows(MINE)
+  await panel.chip('Team').click()
+  await panel.footer.click()
+  await expect(panel.menu).toBeHidden()
+  await panel.chip('Team').click()
+  await panel.chip('Project').click()
+  await expect(panel.menu).toHaveCount(1)
+  await expect(panel.menu.getByPlaceholder('Find a project…')).toBeFocused()
+})
+
+test('a menu stays inside a small panel', async ({ panel }) => {
+  await panel.page.setViewportSize({ width: 300, height: 420 })
+  await panel.open()
+  await panel.openIssue('ENG-1')
+  for (const key of ['s', 'a']) {
+    await press(panel, key)
+    const box = await panel.menu.boundingBox()
+    expect(box.x).toBeGreaterThanOrEqual(8)
+    expect(box.y).toBeGreaterThanOrEqual(8)
+    expect(box.x + box.width).toBeLessThanOrEqual(292)
+    expect(box.y + box.height).toBeLessThanOrEqual(412)
+    await press(panel, 'Escape')
+  }
+})
+
+test('j, k and the arrows move through the list, and Enter opens', async ({ panel }) => {
+  await panel.open()
+  await panel.shows(MINE)
+  await press(panel, 'j')
+  await expect(panel.selected).toHaveText('ENG-1')
+  await press(panel, 'j', 'ArrowDown')
+  await expect(panel.selected).toHaveText('ENG-3')
+  await press(panel, 'k')
+  await expect(panel.selected).toHaveText('ENG-2')
+  await press(panel, 'ArrowUp', 'k')
+  await expect(panel.selected).toHaveText('ENG-1')
+  for (let i = 0; i < 9; i++) await press(panel, 'j')
+  await expect(panel.selected).toHaveText('LAB-6')
+  await press(panel, 'Enter')
+  await expect(panel.title).toHaveText('Plot the growth curves')
+  await press(panel, 'Escape')
+  await expect(panel.selected).toHaveText('LAB-6')
+})
+
+test('the list’s other keys: views, search, refresh and Linear', async ({ panel }) => {
+  await panel.open()
+  await panel.shows(MINE)
+  await press(panel, 'j', 'o')
+  await expect.poll(() => panel.opened).toEqual(['https://linear.app/acme/issue/eng-1'])
+  await press(panel, 'r')
+  await expect.poll(() => panel.inputs('issues.list').at(-1).force).toBe(true)
+  await press(panel, '3')
+  await expect(panel.tab('Backlog')).toHaveAttribute('aria-selected', 'true')
+  await press(panel, '1')
+  await expect(panel.tab('My issues')).toHaveAttribute('aria-selected', 'true')
+  await panel.shows(MINE)
+  await press(panel, '/')
+  await expect(panel.search).toBeFocused()
+  await expect(panel.search).toHaveValue('')
+})
+
+test('from the search box, the arrow goes to the rows and Escape steps back', async ({ panel }) => {
+  await panel.open()
+  await panel.shows(MINE)
+  await panel.search.fill('banner')
+  await press(panel, 'ArrowDown')
+  await expect(panel.search).not.toBeFocused()
+  await expect(panel.selected).toHaveText('ENG-2')
+  await press(panel, 'Escape')
+  await panel.shows(MINE)
+  await expect(panel.search).toHaveValue('')
+  await panel.search.fill('banner')
+  await press(panel, 'Escape')
+  await expect(panel.search).not.toBeFocused()
+  await expect(panel.search).toHaveValue('banner')
+})
+
+test('the search box is gone while an issue is open, and its text still counts after', async ({ panel }) => {
+  await panel.open()
+  await panel.shows(MINE)
+  await panel.search.fill('the')
+  await panel.openIssue('ENG-3')
+  await expect(panel.search).toBeHidden()
+  await press(panel, 'Escape')
+  await panel.shows([['In Review 1', 'ENG-3'], ['Todo 2', 'ENG-4', 'DES-5'], ['Backlog 1', 'LAB-6'], ['Done 1'], ['Canceled 1']])
+})
+
+test('the issue page’s other keys: comment, Linear and back', async ({ panel }) => {
+  await panel.open()
+  await panel.openIssue('ENG-1')
+  await press(panel, 'o')
+  await expect.poll(() => panel.opened).toEqual(['https://linear.app/acme/issue/eng-1'])
+  await press(panel, 'c')
+  await expect(panel.comment).toBeFocused()
+  await panel.page.keyboard.type('spa')
+  await expect(panel.comment).toHaveValue('spa')
+  await expect(panel.menu).toHaveCount(0)
+  await press(panel, 'Escape')
+  await expect(panel.comment).not.toBeFocused()
+  await press(panel, 'Backspace')
+  await panel.shows(MINE)
+})
+
+test('keys held with Control are left to Orca', async ({ panel }) => {
+  await panel.open()
+  await panel.shows(MINE)
+  await press(panel, 'Control+3')
+  await expect(panel.tab('My issues')).toHaveAttribute('aria-selected', 'true')
+})

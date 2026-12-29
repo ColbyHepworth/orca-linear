@@ -7,6 +7,10 @@
   "license": "MIT",
   "engines": { "node": ">=20" },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test && playwright test",
+    "test:pictures": "playwright test --config panel-test/pictures.config.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
   }
 }
