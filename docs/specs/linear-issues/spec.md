@@ -96,10 +96,16 @@ runs `orca worktree create --repo <project> --linear-issue <url> --agent <agent>
 --activate --no-parent`, with a folder and branch named after the title, and then names the
 workspace and the chat after it. A second press during a start gets the first one's answer.
 
-Linear does not say which Orca project an issue belongs to. A team starts in the project that has its
-name. For a team without one, the person picks a project once. They can pick another for one issue,
-which its sub-issues follow. The picks are in `orca.storage` under `startProjects`. When a picked
-parent cannot be read, or a picked project is gone from Orca, the button names no project and asks.
+Which Orca project an issue starts in, the first that applies:
+
+1. The project the person picked for the issue.
+2. The project that has the name of one of its labels.
+3. The project picked for its parent.
+4. The project picked for its team, or else the one that has the team's name.
+
+For a team without a project, the person picks one once. The picks are in `orca.storage` under
+`startProjects`. When the labels name more than one project, a picked parent cannot be read, or a
+picked project is gone from Orca, the button names no project and asks.
 
 ### Cache and refresh
 

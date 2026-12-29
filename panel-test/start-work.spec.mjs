@@ -39,6 +39,43 @@ test('another project can be picked for one issue, or for the whole team', async
   await expect(panel.button('Start in Tools')).toBeVisible()
 })
 
+test('a label names the project for its issue, and never moves the whole team there', async ({ panel }) => {
+  panel.linear.find('ENG-2').labels = [{ id: 'label-website', name: 'Website', color: null }]
+  await panel.open()
+  await panel.openIssue('ENG-2')
+  await expect(panel.button('Start in Website')).toBeVisible()
+  await panel.button('Pick another project').click()
+  await expect(panel.menu).toContainText('ENG-2 and its sub-issues start in')
+  await expect(panel.menu).not.toContainText('Every ENG issue')
+  await panel.item('Website').click()
+  await expect.poll(() => panel.inputs('work.find').length).toBe(2)
+  await expect(panel.button('Start in Website')).toBeEnabled()
+  await panel.button('Pick another project').click()
+  await expect(panel.menu).toContainText('ENG-2 and its sub-issues start in')
+  await expect(panel.menu).not.toContainText('Every ENG issue')
+})
+
+test('follows a label that was added in Linear while the issue is open', async ({ panel }) => {
+  await panel.open()
+  await panel.openIssue('ENG-2')
+  await expect(panel.button('Start in Engineering')).toBeVisible()
+  panel.linear.find('ENG-2').labels = [{ id: 'label-website', name: 'Website', color: null }]
+  await panel.comment.fill('It belongs to the website.')
+  await panel.button('Comment').click()
+  await expect(panel.button('Start in Website')).toBeEnabled()
+})
+
+test('asks where an issue starts when its labels name two projects', async ({ panel }) => {
+  panel.linear.find('DES-5').labels = ['Website', 'Tools'].map((name) => ({ id: `label-${name}`, name, color: null }))
+  await panel.open()
+  await panel.openIssue('DES-5')
+  await panel.button('Start in…').click()
+  await expect(panel.menu).toContainText('Where does DES-5 start?')
+  await panel.item('Tools').click()
+  await expect(panel.toast).toHaveText('Started DES-5 in Tools')
+  expect(panel.inputs('work.pick')).toMatchObject([{ key: 'DES-5', projectId: 'repo-tools', scope: 'issue' }])
+})
+
 test('nothing can start while another project is being picked', async ({ panel }) => {
   const release = panel.hold('work.pick')
   await panel.open()
