@@ -98,14 +98,15 @@ workspace and the chat after it. A second press during a start gets the first on
 
 Which Orca project an issue starts in, the first that applies:
 
-1. The project the person picked for the issue.
-2. The project that has the name of one of its labels.
-3. The project picked for its parent.
-4. The project picked for its team, or else the one that has the team's name.
+1. The project that has the name of one of its labels.
+2. The project picked for its team.
+3. The project that has the team's name.
 
-For a team without a project, the person picks one once. The picks are in `orca.storage` under
-`startProjects`. When the labels name more than one project, a picked parent cannot be read, or a
-picked project is gone from Orca, the button names no project and asks.
+For a team without a project, the first start asks for one and remembers it for the team. The arrow
+beside the button changes the team's project. An issue whose label names a project has no arrow,
+because the label decides. The picks are in `orca.storage` under `startProjects`, by workspace and
+team. When the labels name more than one project, the button names none and asks, and the answer
+counts for that start only. When a picked project is gone from Orca, it asks for the team again.
 
 ### Cache and refresh
 

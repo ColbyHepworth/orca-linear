@@ -21,7 +21,7 @@ const LAUNCHED = { worktree: { id: 'r-app::/w/new' }, launch: { prompt: { outcom
 
 const issue = (key, title = 'Keep the made-up queue', extra = {}) => ({ workspace: 'ws-acme', key, title, url: `https://linear.app/acme/issue/${key}/made-up`, branchName: null, ...extra })
 
-function setup({ settings = {}, children = {}, create = async () => LAUNCHED, fail = [], clock = { now: 0 }, teams = [] } = {}) {
+function setup({ settings = {}, stored = {}, create = async () => LAUNCHED, fail = [], clock = { now: 0 }, teams = [] } = {}) {
   const opened = []
   const runs = []
   const host = { call: async (method, params) => void opened.push([method, params]) }
@@ -34,12 +34,9 @@ function setup({ settings = {}, children = {}, create = async () => LAUNCHED, fa
     if (name === 'worktree create') return create()
     return {}
   }
-  const childrenOf = async (workspace, key) => {
-    if (children[key] instanceof Error) throw children[key]
-    return { more: false, ...(Array.isArray(children[key]) ? { keys: children[key] } : (children[key] ?? { keys: [] })) }
-  }
   const now = () => clock.now
-  const work = createStartWork({ host, run, now, setting: async (key) => settings[key], teams: async () => [{ key: 'ENG', name: 'Engineering', workspaceId: 'ws-acme' }, { key: 'OPS', name: 'Operations', workspaceId: 'ws-acme' }, ...teams], projects: createStartProjects({ storage: fakeStorage(), childrenOf, now }) })
+  const storage = fakeStorage(stored)
+  const work = createStartWork({ host, run, now, setting: async (key) => settings[key], teams: async () => [{ key: 'ENG', name: 'Engineering', workspaceId: 'ws-acme' }, { key: 'OPS', name: 'Operations', workspaceId: 'ws-acme' }, ...teams], projects: createStartProjects({ storage }) })
   return { work, opened, runs, made: () => runs.filter((r) => r.name === 'worktree create') }
 }
 
@@ -161,26 +158,29 @@ test('refuses a start it cannot do safely', async () => {
   await refused({ ...issue('ENG-9'), projectId: 'r-app' }, { startAgent: '--prompt' })
 })
 
-test('remembers a project per team, and another for one issue and its sub-issues', async () => {
-  const { work } = setup({ children: { 'ENG-20': ['ENG-21'] } })
-  const project = async (key) => (await work.find(issue(key))).project?.name ?? null
+test('a pick counts for every issue of its team, and for no other team', async () => {
+  const { work } = setup()
+  const project = async (key, workspace = 'ws-acme') => (await work.find({ ...issue(key), workspace })).project?.name ?? null
   assert.equal(await project('ENG-9'), null)
-  await work.pick({ ...issue('ENG-9'), projectId: 'r-app', scope: 'team' })
-  await work.pick({ ...issue('ENG-20'), projectId: 'r-site', scope: 'issue' })
-  assert.deepEqual([await project('ENG-9'), await project('ENG-20'), await project('ENG-21'), await project('ENG-2')], ['App', 'Website', 'Website', 'App'])
-  assert.equal(await project('OPS-9'), null)
-  assert.equal((await work.find({ ...issue('ENG-9'), workspace: 'ws-side' })).project, null)
-  await work.pick({ ...issue('ENG-21'), projectId: 'r-app', scope: 'issue' })
-  assert.equal(await project('ENG-21'), 'App')
+  await work.pick({ ...issue('ENG-9'), projectId: 'r-app' })
+  assert.deepEqual([await project('ENG-9'), await project('ENG-2')], ['App', 'App'])
+  assert.deepEqual([await project('OPS-9'), await project('ENG-9', 'ws-side')], [null, null])
+  await work.pick({ ...issue('ENG-2'), projectId: 'r-site' })
+  assert.equal(await project('ENG-9'), 'Website')
+})
+
+test('a pick that an earlier version stored for one issue no longer counts', async () => {
+  const { work } = setup({ stored: { startProjects: { 'ws-acme|ENG-20': 'r-site', 'ws-acme|OPS-20': 'r-site', 'ws-acme|ENG': 'r-app' } } })
+  const project = async (key) => (await work.find(issue(key))).project?.name ?? null
+  assert.deepEqual([await project('ENG-20'), await project('ENG-21'), await project('OPS-20')], ['App', 'App', null])
 })
 
 test('a team starts in the project that has its name, unless one was picked', async () => {
   const { work } = setup({ teams: [{ key: 'WEB', name: 'website ', workspaceId: 'ws-acme' }, { key: 'WEB', name: 'App', workspaceId: 'ws-side' }] })
-  const found = await work.find(issue('WEB-1'))
-  assert.deepEqual([found.project.name, found.teamProjectId], ['Website', 'r-site'])
+  assert.equal((await work.find(issue('WEB-1'))).project.name, 'Website')
   assert.equal((await work.find({ ...issue('WEB-1'), workspace: 'ws-side' })).project.name, 'App')
   assert.equal((await work.find(issue('ENG-1'))).project, null)
-  await work.pick({ ...issue('WEB-1'), projectId: 'r-app', scope: 'team' })
+  await work.pick({ ...issue('WEB-1'), projectId: 'r-app' })
   assert.equal((await work.find(issue('WEB-2'))).project.name, 'App')
 })
 
@@ -197,94 +197,50 @@ test('names no project when two have the team’s name', async () => {
 test('a label with the name of a project decides before the team', async () => {
   const { work } = setup({ teams: [{ key: 'WEB', name: 'Website', workspaceId: 'ws-acme' }] })
   const found = async (key, labels) => {
-    const { project, teamProjectId, byLabel, pickFor } = await work.find(issue(key, undefined, { labels }))
-    return [project?.name ?? null, teamProjectId, byLabel, pickFor]
+    const { project, byLabel } = await work.find(issue(key, undefined, { labels }))
+    return [project?.name ?? null, byLabel]
   }
-  assert.deepEqual(await found('WEB-1', ['Bug', ' app']), ['App', 'r-site', true, 'issue'])
-  assert.deepEqual(await found('WEB-1', ['Bug', 'Notes']), ['Website', 'r-site', false, 'issue'])
-  assert.deepEqual(await found('ENG-1', ['App']), ['App', null, true, 'issue'])
-  await work.pick({ ...issue('ENG-1'), projectId: 'r-site', scope: 'team' })
-  assert.deepEqual(await found('ENG-1', ['App']), ['App', 'r-site', true, 'issue'])
-  assert.deepEqual(await found('ENG-1', []), ['Website', 'r-site', false, 'issue'])
+  assert.deepEqual(await found('WEB-1', ['Bug', ' app']), ['App', true])
+  assert.deepEqual(await found('WEB-1', ['Bug', 'Notes']), ['Website', false])
+  assert.deepEqual(await found('ENG-1', ['App']), ['App', true])
+  await work.pick({ ...issue('ENG-1'), projectId: 'r-site' })
+  assert.deepEqual(await found('ENG-1', ['App']), ['App', true])
+  assert.deepEqual(await found('ENG-1', []), ['Website', false])
 })
 
-test('a pick for the issue decides before its label, and the label before a pick for its parent', async () => {
-  const { work } = setup({ children: { 'ENG-20': ['ENG-21'], 'ENG-30': new LinearError('error', 'offline') } })
-  const project = async (key, labels) => (await work.find(issue(key, undefined, { labels }))).project?.name ?? null
-  await work.pick({ ...issue('ENG-20'), projectId: 'r-site', scope: 'issue' })
-  assert.deepEqual([await project('ENG-20', ['App']), await project('ENG-21', ['App']), await project('ENG-21', [])], ['Website', 'App', 'Website'])
-  await work.pick({ ...issue('ENG-30'), projectId: 'r-site', scope: 'issue' })
-  assert.deepEqual([await project('ENG-31', ['App']), await project('ENG-31', [])], ['App', null])
-})
-
-test('names no project when labels name two, and asks for this issue only', async () => {
+test('names no project when labels fit two, whatever the team’s project is', async () => {
   const { work } = setup()
   const found = async (labels) => {
-    const { project, byLabel, pickFor } = await work.find(issue('ENG-9', undefined, { labels }))
-    return [project?.name ?? null, byLabel, pickFor]
+    const { project, byLabel } = await work.find(issue('ENG-9', undefined, { labels }))
+    return [project?.name ?? null, byLabel]
   }
-  assert.deepEqual(await found(['App', 'Website']), [null, false, 'issue'])
-  assert.deepEqual(await found(['App', 'app']), ['App', true, 'issue'])
+  assert.deepEqual(await found(['App', 'Website']), [null, true])
+  assert.deepEqual(await found(['App', 'app']), ['App', true])
   REPOS.push({ id: 'r-app-2', kind: 'git', displayName: 'app' })
   try {
-    assert.deepEqual(await found(['App']), [null, false, 'issue'])
+    assert.deepEqual(await found(['App']), [null, true])
   } finally {
     REPOS.pop()
   }
-  await work.pick({ ...issue('ENG-9'), projectId: 'r-site', scope: 'issue' })
-  assert.deepEqual(await found(['App', 'Website']), ['Website', true, 'issue'])
-  assert.deepEqual(await found(['App']), ['Website', false, 'issue'])
+  await work.pick({ ...issue('ENG-9'), projectId: 'r-site' })
+  assert.deepEqual(await found(['App', 'Website']), [null, true])
 })
 
-test('asks again when the picked project is gone from Orca', async () => {
+test('asks again when the picked project is gone from Orca, also when another has the team’s name', async () => {
   const site = REPOS[1]
-  const { work } = setup({ children: { 'WEB-20': ['WEB-21'] }, teams: [{ key: 'WEB', name: 'App', workspaceId: 'ws-acme' }] })
-  const found = async (key) => {
-    const { project, pickFor } = await work.find(issue(key))
-    return [project?.name ?? null, pickFor]
-  }
-  await work.pick({ ...issue('WEB-20'), projectId: 'r-site', scope: 'issue' })
-  await work.pick({ ...issue('ENG-1'), projectId: 'r-site', scope: 'team' })
-  assert.deepEqual([await found('WEB-21'), await found('ENG-1')], [['Website', 'issue'], ['Website', 'issue']])
+  const { work } = setup({ teams: [{ key: 'WEB', name: 'App', workspaceId: 'ws-acme' }] })
+  const project = async () => (await work.find(issue('WEB-1'))).project?.name ?? null
+  await work.pick({ ...issue('WEB-1'), projectId: 'r-site' })
+  assert.equal(await project(), 'Website')
   REPOS.splice(1, 1)
   try {
-    assert.deepEqual([await found('WEB-20'), await found('WEB-21'), await found('WEB-1')], [[null, 'issue'], [null, 'issue'], ['App', 'issue']])
-    assert.deepEqual(await found('ENG-1'), [null, 'team'])
-    await work.pick({ ...issue('WEB-20'), projectId: 'r-app', scope: 'issue' })
-    assert.deepEqual(await found('WEB-21'), ['App', 'issue'])
+    assert.equal(await project(), null)
+    assert.equal((await work.find(issue('WEB-1'))).byLabel, false)
+    await work.pick({ ...issue('WEB-1'), projectId: 'r-app' })
+    assert.equal(await project(), 'App')
   } finally {
     REPOS.splice(1, 0, site)
   }
-})
-
-test('names no project when a parent that decides it cannot be read', async () => {
-  const { work } = setup({ children: { 'ENG-20': new LinearError('error', 'offline'), 'ENG-30': new LinearError('not-found', 'deleted') } })
-  await work.pick({ ...issue('ENG-9'), projectId: 'r-app', scope: 'team' })
-  await work.pick({ ...issue('ENG-30'), projectId: 'r-site', scope: 'issue' })
-  assert.equal((await work.find(issue('ENG-21'))).project.name, 'App')
-  await work.pick({ ...issue('ENG-20'), projectId: 'r-site', scope: 'issue' })
-  const found = await work.find(issue('ENG-21'))
-  assert.deepEqual([found.project, found.teamProjectId], [null, 'r-app'])
-})
-
-test('names no project when the parent’s list of sub-issues was cut off', async () => {
-  const { work } = setup({ children: { 'ENG-40': { keys: ['ENG-41'], more: true } } })
-  await work.pick({ ...issue('ENG-9'), projectId: 'r-app', scope: 'team' })
-  await work.pick({ ...issue('ENG-40'), projectId: 'r-site', scope: 'issue' })
-  assert.equal((await work.find(issue('ENG-41'))).project.name, 'Website')
-  assert.equal((await work.find(issue('ENG-99'))).project, null)
-})
-
-test('a sub-issue added later follows its parent', async () => {
-  const clock = { now: 0 }
-  const children = { 'ENG-20': ['ENG-21'] }
-  const { work } = setup({ children, clock })
-  await work.pick({ ...issue('ENG-9'), projectId: 'r-app', scope: 'team' })
-  await work.pick({ ...issue('ENG-20'), projectId: 'r-site', scope: 'issue' })
-  assert.equal((await work.find(issue('ENG-22'))).project.name, 'App')
-  children['ENG-20'] = ['ENG-21', 'ENG-22']
-  clock.now = 61_000
-  assert.equal((await work.find(issue('ENG-22'))).project.name, 'Website')
 })
 
 test('opens only workspaces that exist', async () => {

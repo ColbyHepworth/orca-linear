@@ -113,7 +113,7 @@ export class Panel {
         host,
         run: this.orca.run,
         teams: () => selector.teams('all'),
-        projects: createStartProjects({ storage, childrenOf: async (ws, key) => ({ keys: (await selector.issue(ws, key)).children.map((c) => c.key), more: false }) })
+        projects: createStartProjects({ storage })
       })
     })
     // The full tab tells the worker that it is there, and how wide it is.

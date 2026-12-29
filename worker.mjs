@@ -113,13 +113,7 @@ export default function activate(orca, deps = {}) {
       setting,
       log,
       teams: () => selector.teams('all'),
-      projects: createStartProjects({
-        storage,
-        childrenOf: async (workspace, key) => {
-          const { children, more } = await selector.issue(workspace, key)
-          return { keys: children.map((c) => c.key), more: Boolean(more?.children) }
-        }
-      })
+      projects: createStartProjects({ storage })
     }),
     host,
     waiting,
