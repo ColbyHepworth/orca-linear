@@ -37,6 +37,9 @@ share link: `orca://plugins/bautistapessagno.linear-issues?catalog=community`
   or from the workspace's name. When you go to another Orca workspace, the sidebar shows its issue, or
   the list if it has none. An issue you opened yourself stays until then, and so does a comment you
   haven't sent, also after that.
+- The sidebar's list goes to the team of the Orca project you go to: the team that starts its work
+  there, or else the one whose issues have a label with the project's name. In a project without a
+  team, the team stays. A team or a tab you pick yourself stays until you go to another workspace.
 - **Issue details** in the panel: description, sub-issues, relations, links and comments.
   **Open in Linear** opens it in your browser. A link to another issue opens it in the panel.
 - **Changes**: status, priority, assignee and new comments, sent to Linear when you pick them.

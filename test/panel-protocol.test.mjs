@@ -11,7 +11,9 @@ const META = {
   labels: []
 }
 
-function setup({ context = { branch: 'pat/eng-12-made-up', displayName: 'eng-12', terminals: [] }, waiting, linked = 'ENG-7' } = {}) {
+const ENG = { id: 'team-eng', workspaceId: 'ws-acme' }
+
+function setup({ context = { branch: 'pat/eng-12-made-up', displayName: 'eng-12', terminals: [] }, waiting, linked = 'ENG-7', projectTeam = null } = {}) {
   const writes = []
   const posts = []
   const selector = {
@@ -30,7 +32,7 @@ function setup({ context = { branch: 'pat/eng-12-made-up', displayName: 'eng-12'
   const avatars = { remember: (v) => (remembered.push(v), v), get: async (url) => (url === 'https://public.linear.app/pat.png' ? 'data:image/png;base64,AA==' : null) }
   const keys = { list: async () => [], add: async (key) => ({ id: 'org', name: key }), remove: async () => {} }
   const host = { call: async (method) => (method === 'workspace.readContext' ? context : null) }
-  const handlers = createPanelHandlers({ selector, store, keys, avatars, startWork: { find: async (i) => ({ asked: i }), linkedIssue: async (id) => (id === 'ws-linked' ? linked : null) }, host, waiting })
+  const handlers = createPanelHandlers({ selector, store, keys, avatars, startWork: { find: async (i) => ({ asked: i }), workspace: async (id) => (id ? { issue: id === 'ws-linked' ? linked : null, projectId: 'made-up-project' } : null), teamOfProject: async () => projectTeam }, host, waiting })
   return { handlers, store, writes, posts, remembered }
 }
 
@@ -39,7 +41,7 @@ test('app.state names the workspaces, the mode and the focused issue', async () 
   const state = await handlers['app.state']()
   assert.deepEqual(state.workspaces.map((w) => w.id), ['ws-acme'])
   assert.equal(state.mode, 'auto')
-  assert.deepEqual(state.focus, { orcaWorkspace: null, branch: 'pat/eng-12-made-up', name: 'eng-12', key: 'ENG-12', workspace: 'ws-acme' })
+  assert.deepEqual(state.focus, { orcaWorkspace: null, branch: 'pat/eng-12-made-up', name: 'eng-12', key: 'ENG-12', workspace: 'ws-acme', team: ENG })
 })
 
 test('the issue linked to the focused workspace comes before the one its branch names', async () => {
@@ -52,9 +54,18 @@ test('the issue linked to the focused workspace comes before the one its branch 
 test('a workspace without a link or a key is on my issue with the same name', async () => {
   const { handlers, store } = setup({ context: { workspaceId: 'orca-1', branch: '', displayName: 'Made-up issue ENG-1', terminals: [] } })
   const here = { orcaWorkspace: 'orca-1', branch: null, name: 'Made-up issue ENG-1' }
-  assert.deepEqual(await handlers['focus.get'](), { ...here, key: null, workspace: null })
+  assert.deepEqual(await handlers['focus.get'](), { ...here, key: null, workspace: null, team: null })
   await store.list({ view: 'mine', workspace: 'all' })
-  assert.deepEqual(await handlers['focus.get'](), { ...here, key: 'ENG-1', workspace: 'ws-acme' })
+  assert.deepEqual(await handlers['focus.get'](), { ...here, key: 'ENG-1', workspace: 'ws-acme', team: ENG })
+})
+
+test('the team is that of the issue, and of the Orca project when no connected issue says it', async () => {
+  const projectTeam = { id: 'team-ops', key: 'OPS', name: 'Operations', workspaceId: 'ws-side' }
+  const team = async (branch, linked) => (await setup({ context: { workspaceId: linked ? 'ws-linked' : 'orca-1', branch, displayName: 'main', terminals: [] }, linked, projectTeam }).handlers['focus.get']()).team
+  assert.deepEqual(await team('main', 'ENG-7'), ENG)
+  assert.deepEqual(await team('pat/eng-12-made-up'), ENG)
+  assert.deepEqual(await team('main'), { id: 'team-ops', workspaceId: 'ws-side' })
+  assert.deepEqual(await team('main', 'GONE-7'), { id: 'team-ops', workspaceId: 'ws-side' })
 })
 
 test('the issue of a team that is not connected has no Linear workspace', async () => {

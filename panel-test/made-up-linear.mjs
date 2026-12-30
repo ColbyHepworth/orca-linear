@@ -143,7 +143,7 @@ export function madeUpLinear() {
   return linear
 }
 
-// Orca's command line: three projects, one of them named after the Engineering team.
+// Orca's command line: its projects, one of them named after the Engineering team.
 export function madeUpOrca() {
   const orca = {
     worktrees: [],
