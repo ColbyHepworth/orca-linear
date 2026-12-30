@@ -6,6 +6,14 @@ test('groups my issues by status, urgent first, with finished work closed', asyn
   await expect(panel.footer).toContainText('Updated just now')
 })
 
+test('a row names the larger issue that an issue is part of, and other rows have no such line', async ({ panel }) => {
+  for (const key of ['ENG-2', 'ENG-7']) panel.linear.find(key).parent = { key: 'ENG-9', title: 'Keep the order of the queue' }
+  panel.linear.find('ENG-1').parent = null
+  await panel.open({ ui: { collapsed: { 'completed:done': false } } })
+  for (const key of ['ENG-2', 'ENG-7']) await expect(panel.row(key).locator('.part-of')).toHaveText('Part ofENG-9Keep the order of the queue')
+  await expect(panel.main.locator('.part-of')).toHaveCount(2)
+})
+
 test('a group opens and closes, and stays that way', async ({ panel }) => {
   await panel.open()
   await panel.button('Todo').click()

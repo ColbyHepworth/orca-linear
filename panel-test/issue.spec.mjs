@@ -50,6 +50,17 @@ test('sub-issues open, and Back returns to the list', async ({ panel }) => {
   await panel.shows(MINE)
 })
 
+test('the page of a part names the larger issue, which opens from there', async ({ panel }) => {
+  panel.linear.find('ENG-2').parent = { key: 'ENG-9', title: 'Keep the order of the queue' }
+  await panel.open()
+  await panel.openIssue('ENG-2')
+  const line = panel.main.locator('.props').getByRole('button', { name: 'ENG-9' })
+  await expect(line).toHaveText('ENG-9Keep the order of the queue')
+  await line.click()
+  await expect(panel.title).toHaveText('Keep the order of the queue')
+  await expect(panel.main.locator('.props dt').first()).toHaveText('Status')
+})
+
 test('a related issue opens', async ({ panel }) => {
   await panel.open()
   await panel.openIssue('ENG-1')

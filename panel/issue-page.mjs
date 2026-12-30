@@ -142,6 +142,7 @@ export function createIssuePage({ onBack = null, onChange = () => {} } = {}) {
     const props = h(
       'dl',
       { class: 'props' },
+      issue.parent ? [h('dt', { text: 'Part of' }), h('dd', {}, h('button', { class: 'prop', title: `Open ${issue.parent.key} ${issue.parent.title}`, onclick: () => open({ ...issue.parent, workspace: { id: workspace } }) }, glyph(ICONS.partOf), h('span', { class: 'num', text: issue.parent.key }), h('span', { text: issue.parent.title })))] : null,
       h('dt', { text: 'Status' }),
       h('dd', {}, h('button', { class: 'prop', id: 'p-status', title: 'Change status (S)', onclick: (e) => statusMenu(e.currentTarget) }, glyph(statusGlyph(issue.state?.type, issue.state?.color, progress)), h('span', { text: issue.state?.name ?? '—' }))),
       h('dt', { text: 'Priority' }),

@@ -127,6 +127,10 @@ const WAITING_ISSUES = [
 ]
 const BLOCKERS = { 'ENG-156': ['DES-49'], 'ENG-180': ['ENG-142'], 'ENG-181': ['ENG-160', 'ENG-163', 'DES-48'], 'ENG-182': ['ENG-183'], 'ENG-184': ['ENG-150'] }
 const PARENTS = { 'ENG-185': 'ENG-184' }
+for (const [key, parent] of Object.entries(PARENTS)) {
+  const issue = (k) => WAITING_ISSUES.find((i) => i.key === k)
+  issue(key).parent = { key: parent, title: issue(parent).title }
+}
 
 function waitingOf(issue) {
   const named = (key) => ({ key, title: all(true).find((i) => i.key === key).title })

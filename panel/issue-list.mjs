@@ -427,6 +427,11 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {}, onScr
     ].filter(Boolean)
   }
 
+  function partOfRow({ parent }) {
+    if (!parent) return null
+    return h('span', { class: 'part-of', title: `Part of ${parent.key} ${parent.title}` }, glyph(ICONS.partOf), h('span', { text: 'Part of' }), h('span', { class: 'num', text: parent.key }), h('span', { class: 'what', text: parent.title }))
+  }
+
   function waitsRow({ waiting }) {
     const line = waitingLine(waiting)
     if (!line) return null
@@ -477,6 +482,7 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {}, onScr
       glyph(statusGlyph(issue.state?.type, issue.state?.color, statusProgress(issue) || group?.progress), 'state'),
       h('span', { class: 'title', text: issue.title }),
       here ? glyph(ICONS.branch, 'here-mark') : avatar(issue.assignee),
+      partOfRow(issue),
       waitsRow(issue),
       meta.length ? h('span', { class: 'meta' }, meta) : null
     )

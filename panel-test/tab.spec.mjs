@@ -129,6 +129,7 @@ test('nothing in a row overlaps or is cut off, at any width of the tab', async (
   Object.assign(issue, {
     title: 'Let people choose which folders sync on a metered connection, and remember it for every network',
     waiting: { state: 'canceled', by: [{ key: 'ENG-183', title: 'Choose a new email provider' }], parent: null },
+    parent: { key: 'ENG-184', title: 'Show people what the sync queue is doing while they are offline' },
     labels: [{ name: 'Feature', color: '#888888' }, { name: 'Performance', color: '#888888' }],
     project: { ...issue.project, name: 'Onboarding refresh' }
   })
@@ -138,7 +139,7 @@ test('nothing in a row overlaps or is cut off, at any width of the tab', async (
     await tab.page.setViewportSize({ width, height: 420 })
     const problems = await tab.row('ENG-1').evaluate((row) => {
       const edge = row.getBoundingClientRect()
-      const boxes = ['.title', '.waits .end', '.waits', '.meta', '.avatar']
+      const boxes = ['.title', '.waits .end', '.waits', '.meta', '.avatar', '.part-of']
         .map((name) => ({ name, box: row.querySelector(name)?.getBoundingClientRect() }))
       const found = boxes.filter(({ box }) => !box || box.right > edge.right + 0.5).map(({ name }) => `${name} is missing or cut off`)
       const end = boxes[1].box

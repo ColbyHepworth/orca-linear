@@ -1,5 +1,5 @@
 // Reads what blocks each of my open issues, and keeps it apart from the lists. A list gets it added
-// as `issue.waiting` when a panel asks for it.
+// as `issue.waiting` when a panel asks for it, and `issue.parent` where the list doesn't have it.
 //
 // Orca's connection tells the blockers and the sub-issues of one issue at a time. It names neither an
 // issue's parent nor a blocker's status, so a parent is known from its own sub-issues and a status from
@@ -79,6 +79,12 @@ export function createWaitingReader({ storage, selector, setting = async () => u
     })
   }
 
+  function withParent(issue, parents) {
+    if (issue.parent !== undefined) return issue
+    const parent = parentOf(issue, parents)
+    return parent === undefined ? issue : { ...issue, parent: parent && { key: parent.key, title: parent.title } }
+  }
+
   const openOnes = () => [...mine.values()].filter(isOpen)
 
   // Tells the panels when what they show about an issue is different now.
@@ -86,7 +92,7 @@ export function createWaitingReader({ storage, selector, setting = async () => u
     if (!force && now() - toldAt < TELL_MS) return
     toldAt = now()
     const parents = parentsByChild()
-    const all = JSON.stringify(openOnes().map((i) => [idOfIssue(i), waiting(i, parents)]))
+    const all = JSON.stringify([...mine.values()].map((i) => [idOfIssue(i), isOpen(i) && waiting(i, parents), withParent(i, parents).parent]))
     if (all === told) return
     told = all
     changed()
@@ -260,11 +266,11 @@ export function createWaitingReader({ storage, selector, setting = async () => u
       for (const other of Object.values(kept.others)) other.at = 0
     },
 
-    // The list with what each of my open issues waits for. `own` says that all of its issues are mine.
+    // The list with each issue's parent, and what each of my open issues waits for. `own` says that all of its issues are mine.
     async add(list, { own = false } = {}) {
       await loaded
       const parents = parentsByChild()
-      return { ...list, issues: list.issues.map((i) => (isOpen(i) && (own || mine.has(idOfIssue(i))) ? { ...i, waiting: waiting(i, parents) } : i)) }
+      return { ...list, issues: list.issues.map((i) => withParent(i, parents)).map((i) => (isOpen(i) && (own || mine.has(idOfIssue(i))) ? { ...i, waiting: waiting(i, parents) } : i)) }
     }
   }
 }

@@ -245,6 +245,32 @@ test('other people’s issues come without it', async () => {
   assert.deepEqual(issues.map((i) => i.waiting?.state), ['ready', undefined])
 })
 
+test('an issue names its parent as far as it is known, also when it is finished or not mine', async () => {
+  const mine = [issue(1), issue(2, 'In Progress'), issue(3, 'Done'), issue(4), issue(5)]
+  const selector = linear({ mine, parents: { 2: 1, 3: 1, 4: 90 } })
+  const { read, waiting, told } = await reader(selector)
+  const parents = async (issues) => (await waiting.add({ issues })).issues.map((i) => i.parent)
+  assert.deepEqual(await parents(mine), [undefined, undefined, undefined, undefined, undefined])
+  await read()
+  // 4 is part of somebody else's issue, which Orca's connection doesn't name.
+  assert.deepEqual(await parents(mine), [null, link(1), link(1), undefined, null])
+  assert.ok(told.length, 'the panels hear of it')
+  assert.deepEqual(await parents([issue(3, 'Done', { parent: link(8) }), issue(2, 'Todo', { parent: null })]), [link(8), null], 'what Linear said itself comes first')
+})
+
+test('the panels hear of a parent that is found later', async () => {
+  const mine = [issue(1), issue(2, 'Done')]
+  const parents = {}
+  const { read, clock, told } = await reader(linear({ mine, parents }))
+  await read()
+  const before = told.length
+  parents[2] = 1
+  mine[0] = issue(1, 'Todo', { updatedAt: '2' })
+  clock.now += 60_000
+  await read()
+  assert.equal(told.length, before + 1)
+})
+
 test('Ready counts only what could be ready', () => {
   const at = (n, status, state) => ({ ...issue(n, status), waiting: state && plain(state) })
   const list = readyList({ issues: [at(1, 'Todo', 'ready'), at(2, 'Todo', 'checking'), at(3, 'In Progress', 'unknown'), at(4, 'Backlog', 'unknown'), at(5, 'Done'), at(6, 'Todo')] })
