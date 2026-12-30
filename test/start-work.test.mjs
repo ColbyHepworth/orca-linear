@@ -5,7 +5,7 @@ import { createStartProjects } from '../src/start-projects.mjs'
 import { createStartWork } from '../src/start-work.mjs'
 import { fakeStorage } from './fakes.mjs'
 
-const worktree = (id, extra = {}) => ({ id, identity: { key: `wt2:local:${id}` }, displayName: id, branch: `refs/heads/${id}`, isMainWorktree: false, linkedLinearIssue: null, linkedLinearIssueOrganizationUrlKey: null, ...extra })
+const worktree = (id, extra = {}) => ({ id, repoId: 'r-app', identity: { key: `wt2:local:${id}` }, displayName: id, branch: `refs/heads/${id}`, isMainWorktree: false, linkedLinearIssue: null, linkedLinearIssueOrganizationUrlKey: null, ...extra })
 const WORKTREES = [
   worktree('main', { isMainWorktree: true, branch: 'refs/heads/main' }),
   worktree('by-branch', { branch: 'refs/heads/pat/eng-5-made-up' }),
@@ -250,10 +250,54 @@ test('opens only workspaces that exist', async () => {
   assert.deepEqual(opened, [['workspace.open', { workspaceId: 'main' }]])
 })
 
-test('knows the issue linked to a workspace', async () => {
+test('knows the issue linked to a workspace, and its project', async () => {
   const { work } = setup()
-  assert.equal(await work.linkedIssue('by-link'), 'ENG-6')
-  assert.equal(await work.linkedIssue('identity:wt2:local:by-link'), 'ENG-6')
-  assert.equal(await work.linkedIssue('main'), null)
-  assert.equal(await work.linkedIssue(undefined), null)
+  assert.deepEqual(await work.workspace('by-link'), { issue: 'ENG-6', projectId: 'r-app' })
+  assert.deepEqual(await work.workspace('identity:wt2:local:by-link'), { issue: 'ENG-6', projectId: 'r-app' })
+  assert.deepEqual(await work.workspace('main'), { issue: null, projectId: 'r-app' })
+  assert.equal(await work.workspace('gone'), null)
+  assert.equal(await work.workspace(undefined), null)
+})
+
+// WEB has the name of a project, and nothing says yet where ENG and OPS start.
+const WEB = { key: 'WEB', name: 'website', workspaceId: 'ws-acme' }
+const listed = (team, labels, workspace = 'ws-acme') => ({ workspace: { id: workspace }, team: { key: team }, labels: labels.map((name) => ({ name })) })
+const teamIn = async (work, project, issues) => (await work.teamOfProject(project, issues))?.key ?? null
+
+test('a project has the team with its name, unless that team starts elsewhere', async () => {
+  const { work } = setup({ teams: [WEB] })
+  assert.deepEqual([await teamIn(work, 'r-site'), await teamIn(work, 'r-app'), await teamIn(work, 'r-notes'), await teamIn(work, 'gone')], ['WEB', null, null, null])
+  await work.pick({ ...issue('WEB-1'), projectId: 'r-app' })
+  assert.deepEqual([await teamIn(work, 'r-site'), await teamIn(work, 'r-app')], [null, 'WEB'])
+})
+
+test('a project has the team it was picked for, and none when that is more than one', async () => {
+  const { work } = setup({ stored: { startProjects: { 'ws-acme|ENG-20': 'r-site' } } })
+  assert.equal(await teamIn(work, 'r-site'), null)
+  await work.pick({ ...issue('OPS-1'), projectId: 'r-app' })
+  assert.equal(await teamIn(work, 'r-app', [listed('ENG', ['App'])]), 'OPS')
+  await work.pick({ ...issue('ENG-1'), projectId: 'r-app' })
+  assert.equal(await teamIn(work, 'r-app', [listed('ENG', ['App'])]), null)
+})
+
+test('otherwise a project has the team of the issues that a label sends there', async () => {
+  const { work } = setup()
+  assert.equal(await teamIn(work, 'r-app', [listed('ENG', ['Bug']), listed('OPS', ['Bug', ' app']), listed('OPS', ['App'])]), 'OPS')
+  assert.equal(await teamIn(work, 'r-site', [listed('ENG', ['Website']), listed('OPS', ['Website'])]), null)
+  assert.equal(await teamIn(work, 'r-site', [listed('ENG', ['Website'], 'ws-gone')]), null)
+})
+
+test('remembers the team that a label gave, until the label gives another', async () => {
+  const { work } = setup()
+  assert.equal(await teamIn(work, 'r-app', [listed('OPS', ['App'])]), 'OPS')
+  assert.equal(await teamIn(work, 'r-app', []), 'OPS')
+  assert.equal(await teamIn(work, 'r-site', []), null)
+  assert.equal(await teamIn(work, 'r-app', [listed('ENG', ['App'])]), 'ENG')
+  assert.equal(await teamIn(work, 'r-app', []), 'ENG')
+})
+
+test('asks Orca for its projects only when it meets a new one', async () => {
+  const { work, runs } = setup({ teams: [WEB] })
+  for (const project of ['r-site', 'r-app', 'r-notes', 'r-site']) await teamIn(work, project)
+  assert.equal(runs.filter((r) => r.name === 'repo list').length, 1)
 })

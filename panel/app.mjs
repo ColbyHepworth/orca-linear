@@ -16,7 +16,7 @@ const main = $('main')
 
 const toList = () => go('list')
 const parts = {
-  list: createIssueList({ onOpen: openIssue, onSettings: () => go('settings'), onChange: drawFrame }),
+  list: createIssueList({ onOpen: openIssue, onSettings: () => go('settings'), onChange: drawFrame, onTop: () => (listScroll = 0) }),
   issue: createIssuePage({ onBack: toList, onChange: keepPlace }),
   settings: createSettings({ onBack: toList })
 }
@@ -49,14 +49,15 @@ const PLACE = 'ui:place'
 let place = { orcaWorkspace: null, issue: null }
 let following = false
 
-// Shows the issue of the workspace in front, or the list when it has none. In the workspace of last time,
-// what was open there.
+// Shows the issue of the workspace in front, or the list when it has none. The list goes to the team of
+// that issue or project. In the workspace of last time, what was open there.
 function follow() {
   const here = focus()
   if (!following || !here?.orcaWorkspace) return
   const back = place.orcaWorkspace === here.orcaWorkspace
   const issue = back ? place.issue : here.key && here.workspace ? { workspace: here.workspace, key: here.key } : null
   place = { ...place, orcaWorkspace: here.orcaWorkspace }
+  if (!back) list.startOver(here.team)
   const open = issuePage.place()
   if (!issue && route !== 'list') toList()
   else if (issue && (open?.workspace !== issue.workspace || open.key !== issue.key)) openIssue({ key: issue.key, workspace: { id: issue.workspace } })

@@ -108,6 +108,16 @@ because the label decides. The picks are in `orca.storage` under `startProjects`
 team. When the labels name more than one project, the button names none and asks, and the answer
 counts for that start only. When a picked project is gone from Orca, it asks for the team again.
 
+The sidebar's list follows the focused workspace with the same rules in reverse. When another
+workspace comes to the front, the list shows My issues without a search or a project filter, for:
+
+1. The team of the workspace's issue.
+2. The team that starts in the workspace's Orca project, because it was picked or has its name.
+3. The team of my issues that have a label with the project's name. It is kept in `orca.storage` under
+   `labelTeams`, by that name, because finished issues drop out of the list.
+
+When none fits, or more than one does, the team stays as it was. The full tab doesn't follow.
+
 ### Cache and refresh
 
 ```mermaid

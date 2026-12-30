@@ -40,9 +40,12 @@ export function createStartWork({ host, run, projects, setting = async () => und
   const starting = new Map()
   const unsettled = new Map()
   let known = []
+  let knownRepos = []
 
   const worktrees = async () => (known = (await run(['worktree', 'list', '--limit', LIST_LIMIT])).worktrees ?? [])
-  const repositories = async () => ((await run(['repo', 'list'])).repos ?? []).filter((r) => r.kind === 'git').map((r) => ({ id: r.id, name: r.displayName }))
+  const allRepos = async () => (knownRepos = (await run(['repo', 'list'])).repos ?? [])
+  const gitOnly = (repos) => repos.filter((r) => r.kind === 'git').map((r) => ({ id: r.id, name: r.displayName }))
+  const repositories = async () => gitOnly(await allRepos())
 
   const issueOf = (input = {}) => {
     const { workspace, title, url, branchName } = input
@@ -66,11 +69,11 @@ export function createStartWork({ host, run, projects, setting = async () => und
   const namedLike = (repos, names) => repos.filter((r) => names.some((name) => same(oneLine(r.name), oneLine(name))))
 
   // The project that has the team's name, when there is exactly one.
-  const namedAfterTeam = async ({ workspace, key }, repos) => {
-    const team = (await teams().catch(() => [])).find((t) => t.workspaceId === workspace && t.key === teamOf(key))
+  const namedAfter = (team, repos) => {
     const found = namedLike(repos, [team?.name])
     return found.length === 1 ? found[0] : null
   }
+  const namedAfterTeam = async ({ workspace, key }, repos) => namedAfter((await teams().catch(() => [])).find((t) => t.workspaceId === workspace && t.key === teamOf(key)), repos)
 
   // A step after the chat has started: its failure is worth a log line, not a failed start.
   const optional = async (args) => {
@@ -170,13 +173,38 @@ export function createStartWork({ host, run, projects, setting = async () => und
       return starting.get(id)
     },
 
-    // The issue linked to a workspace. Orca is asked again only for a workspace not seen before.
-    // The focused workspace's id comes as `identity:<identity key>`, not as the id in Orca's list.
-    async linkedIssue(workspaceId) {
+    // The issue linked to a workspace, and its project. Orca is asked again only for a workspace not seen
+    // before. The focused workspace's id comes as `identity:<identity key>`, not as the id in Orca's list.
+    async workspace(workspaceId) {
       if (!workspaceId) return null
       const is = (w) => w.id === workspaceId || `identity:${w.identity?.key}` === workspaceId
       const hit = known.find(is) ?? (await worktrees()).find(is)
-      return hit?.linkedLinearIssue ?? null
+      return hit ? { issue: hit.linkedLinearIssue ?? null, projectId: hit.repoId ?? null } : null
+    },
+
+    // The team whose issues start in a project, the reverse of `find`. Without one, the team of those of
+    // `issues` that a label sends there, or sent there when it was last asked: finished issues drop out of the
+    // list. Null when no team fits, or more than one.
+    async teamOfProject(projectId, issues = []) {
+      const is = (r) => r.id === projectId
+      const all = knownRepos.some(is) ? knownRepos : await allRepos()
+      const repos = gitOnly(all)
+      const project = repos.find(is)
+      if (!project) return null
+      const candidates = await teams()
+      const startsIn = await Promise.all(candidates.map(async (t) => (await projects.pickedFor(t.workspaceId, t.key)) ?? namedAfter(t, repos)?.id))
+      const starting = candidates.filter((_, i) => startsIn[i] === projectId)
+      if (starting.length) return starting.length === 1 ? starting[0] : null
+
+      const name = oneLine(project.name)
+      if (!name || namedLike(repos, [name]).length > 1) return null
+      const idOf = (t) => `${t.workspaceId}|${t.key}`
+      const sent = new Set(issues.filter((i) => i.labels?.some((l) => same(oneLine(l.name), name))).map((i) => `${i.workspace?.id}|${i.team?.key}`))
+      if (sent.size > 1) return null
+      const [labeled] = sent
+      if (labeled) await projects.keepLabelTeam(name, labeled)
+      const team = labeled ?? (await projects.labelTeam(name))
+      return candidates.find((t) => idOf(t) === team) ?? null
     }
   }
 }

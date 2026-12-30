@@ -90,9 +90,13 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {}, onScr
   // Ready is kept apart from the view: an older version of the plugin doesn't know it.
   const uiToSave = () => (state.ui.view === 'ready' ? { ...state.ui, view: 'mine', ready: true } : state.ui)
   let saveTimer = null
+  function saveUiNow() {
+    clearTimeout(saveTimer)
+    orca.storage.set(storageKey, uiToSave()).catch(() => {})
+  }
   function saveUi() {
     clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => orca.storage.set(storageKey, uiToSave()).catch(() => {}), 300)
+    saveTimer = setTimeout(saveUiNow, 300)
   }
 
   const teamsHere = () => allTeams().filter((t) => state.ui.workspace === 'all' || t.workspaceId === state.ui.workspace)
@@ -532,10 +536,12 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {}, onScr
   }
 
   // ---------- actions ----------
-  // A different list starts at its top.
+  // A different list starts at its top. Before `start`, which loads the list itself, only the choice changes.
+  let started = false
   function loadFromTop() {
     onTop()
     cardsAt = { left: 0, tops: {} }
+    if (!started) return
     loadList()
     el.scrollIntoView({ block: 'start' })
   }
@@ -565,6 +571,24 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {}, onScr
     loadFromTop()
   }
 
+  // Starts over on My issues without a search or a project, for another Orca workspace. `team` is
+  // { id, workspaceId }. Without one, the team stays.
+  function startOver(team) {
+    const patch = { view: viewsShown()[0].id, project: null }
+    if (team) {
+      patch.team = team.id
+      if (state.ui.workspace !== 'all') patch.workspace = team.workspaceId
+    }
+    if (!state.text && Object.entries(patch).every(([name, value]) => state.ui[name] === value)) return
+    const elsewhere = (patch.workspace ?? state.ui.workspace) !== state.ui.workspace
+    state.text = ''
+    search.value = ''
+    setFilter(patch)
+    // Orca can unload the page right after a switch.
+    saveUiNow()
+    if (elsewhere && started) loadProjects().then(drawControls)
+  }
+
   async function runSearch() {
     const text = state.text.trim()
     if (!text) return
@@ -572,8 +596,11 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {}, onScr
     drawControls()
     try {
       const result = await request('issues.search', { workspace: state.ui.workspace, team: state.ui.team, text })
-      state.search = { text, issues: result.issues }
-      state.selected = result.issues.length ? 0 : -1
+      // The search may have been cleared or changed meanwhile.
+      if (state.text.trim() === text) {
+        state.search = { text, issues: result.issues }
+        state.selected = result.issues.length ? 0 : -1
+      }
     } catch (error) {
       toast(error.message, true)
     }
@@ -738,6 +765,7 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {}, onScr
     if (preset?.view) state.ui.view = preset.view
     if (preset?.team !== undefined) state.ui.team = preset.team
     if (preset?.workspace) state.ui.workspace = preset.workspace
+    started = true
     const listing = loadList()
     await loadTeams()
     await loadProjects()
@@ -753,5 +781,5 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {}, onScr
     }
   }
 
-  return { el, controls, restore, start, draw, refresh, select, showOpen, setCards, scrollCards, cardsPlace: () => cardsAt, key, status }
+  return { el, controls, restore, start, startOver, draw, refresh, select, showOpen, setCards, scrollCards, cardsPlace: () => cardsAt, key, status }
 }
