@@ -44,9 +44,10 @@ share link: `orca://plugins/bautistapessagno.linear-issues?catalog=community`
   **Open in Linear** opens it in your browser. A link to another issue opens it in the panel.
 - **Changes**: status, priority, assignee and new comments, sent to Linear when you pick them.
 - **Start work**: one press makes an Orca workspace for the issue and starts a chat in it that is
-  told which issue to work on. Both are named after the issue. If the issue already has a workspace,
-  the button opens that one. An issue starts in the Orca project that has the name of one of its
-  labels, or else of its Linear team. If neither has one, you pick the team's project the first
+  told which issue to work on. Both are named after the issue and open in the background, so you stay
+  where you are. If the issue already has a workspace, the button opens that one. An issue starts in
+  the Orca project that has the name of one of its labels, or else of its Linear team. If neither
+  has one, you pick the team's project the first
   time. The arrow beside the button picks another project for every issue of the team, on this
   computer. A label is the way to make an exception, so when two projects share a team, give the
   issues of one of them a label with that project's name. Such an issue has no arrow. If its labels
