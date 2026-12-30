@@ -104,7 +104,7 @@ export function createStartWork({ host, run, projects, setting = async () => und
     let result
     try {
       result = await run(
-        ['worktree', 'create', '--repo', `id:${project.id}`, '--name', name, '--branch', branch, '--linear-issue', issue.url, '--no-parent', '--agent', agent, `--prompt=${prompt}`, '--activate'],
+        ['worktree', 'create', '--repo', `id:${project.id}`, '--name', name, '--branch', branch, '--linear-issue', issue.url, '--no-parent', '--agent', agent, `--prompt=${prompt}`],
         { timeoutMs: CREATE_TIMEOUT_MS }
       )
     } catch (error) {

@@ -93,8 +93,9 @@ Start work: a workspace is on an issue when Orca links it to that issue. Without
 workspace named after the issue counts, and so does a branch that contains the issue key or equals
 the issue's `branchName`. "Open workspace" then calls `workspace.open`. Otherwise "Start in <project>"
 runs `orca worktree create --repo <project> --linear-issue <url> --agent <agent> --prompt <message>
---activate --no-parent`, with a folder and branch named after the title, and then names the
-workspace and the chat after it. A second press during a start gets the first one's answer.
+--no-parent`, with a folder and branch named after the title, and then names the workspace and the
+chat after it. Without `--activate`, Orca opens both in the background. A second press during a start
+gets the first one's answer.
 
 Which Orca project an issue starts in, the first that applies:
 
