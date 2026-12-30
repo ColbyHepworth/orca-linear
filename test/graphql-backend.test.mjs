@@ -31,6 +31,13 @@ test('sends the key without Bearer and reads data', async () => {
   assert.equal(result.issues[0].labels[0].name, 'Bug')
 })
 
+test('an issue comes with the larger one it is part of', async () => {
+  const { api, backend } = setup(() => ({ data: { issues: { nodes: [node({ parent: { identifier: 'ENG-5', title: 'Larger' } }), node({ parent: null })], pageInfo: { hasNextPage: false } } } }))
+  const { issues } = await backend.listIssues('ws-acme', { view: 'mine' })
+  assert.match(api.requests[0].query, /parent \{ identifier title \}/)
+  assert.deepEqual(issues.map((i) => i.parent), [{ key: 'ENG-5', title: 'Larger' }, null])
+})
+
 test('view filters', () => {
   assert.deepEqual(viewFilter({ view: 'cycle', team: 'team-eng' }), { team: { id: { eq: 'team-eng' } }, cycle: { isActive: { eq: true } } })
   assert.deepEqual(viewFilter({ view: 'backlog' }), { state: { type: { eq: 'backlog' } } })

@@ -71,6 +71,7 @@ export function createPanelHandlers({ selector, store, keys, avatars, startWork,
 
   const detail = async (ws, key) => {
     const value = avatars.remember(await selector.issue(ws, key))
+    if (waiting) value.issue = (await waiting.add({ issues: [value.issue] })).issues[0]
     details.set(`${ws}|${key}`, value)
     if (details.size > DETAIL_CACHE) details.delete(details.keys().next().value)
     return value

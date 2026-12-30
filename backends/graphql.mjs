@@ -25,6 +25,7 @@ const ISSUE_FIELDS = `
   project { id name color }
   cycle { id number name startsAt endsAt }
   assignee { id displayName avatarUrl }
+  parent { identifier title }
   labels(first: 10) { nodes { id name color } }`
 
 export function createGraphqlClient({ fetchImpl = globalThis.fetch, timeoutMs = TIMEOUT_MS } = {}) {
@@ -82,7 +83,8 @@ export function normalizeApiIssue(node, workspace) {
     dueDate: node.dueDate ?? null,
     branchName: node.branchName ?? null,
     createdAt: node.createdAt ?? null,
-    updatedAt: node.updatedAt ?? null
+    updatedAt: node.updatedAt ?? null,
+    parent: node.parent ? { key: node.parent.identifier, title: node.parent.title ?? '' } : null
   }
 }
 

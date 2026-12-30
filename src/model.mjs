@@ -6,7 +6,8 @@
 //     state { id, name, type, color }, priority 0 none | 1 urgent | 2 high | 3 medium | 4 low,
 //     project { id, name, color } | null, cycle { id, number, name, startsAt, endsAt } | null,
 //     assignee { id, name, avatarUrl } | null, labels [{ id, name, color }],
-//     estimate | null, dueDate 'YYYY-MM-DD' | null, branchName, createdAt, updatedAt
+//     estimate | null, dueDate 'YYYY-MM-DD' | null, branchName, createdAt, updatedAt,
+//     parent { key, title } | null, left out when it isn't known
 //   }
 
 export const STATE_TYPES = Object.freeze(['triage', 'started', 'unstarted', 'backlog', 'completed', 'canceled', 'duplicate'])

@@ -142,10 +142,11 @@ button.group-head:hover { background: color-mix(in srgb, var(--fg) 5.5%, var(--b
 .row .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
 .row .meta { grid-column: 4 / 6; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 3px; color: var(--muted); font-size: 11px; min-width: 0; }
 .row.done .title { color: var(--muted); }
-.waits { grid-column: 4 / 6; display: flex; gap: 4px; align-items: center; min-width: 0; margin-top: 2px; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
-.waits > * { flex: none; }
+.waits, .part-of { grid-column: 4 / 6; display: flex; gap: 4px; align-items: center; min-width: 0; margin-top: 2px; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.waits > *, .part-of > * { flex: none; }
+.part-of svg { color: var(--subtle); }
 .waits svg { color: var(--urgent); }
-.waits .what { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.waits .what, .part-of .what { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .waits.canceled .end { margin-left: -4px; }
 .waits.unknown svg { color: var(--subtle); }
 .tag { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; max-width: 140px; }
@@ -215,6 +216,7 @@ body.sub .tabs, body.sub .filters, body.sub .focus { display: none; }
 .props dd { margin: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 28px; }
 .prop { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 7px; border-radius: var(--radius); max-width: 100%; }
 .prop span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prop > .num, .prop > [aria-hidden] { flex: none; }
 button.prop:hover { background: var(--hover); }
 .prop.quiet { color: var(--subtle); }
 .work { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 14px 4px; }

@@ -122,6 +122,12 @@ test('a cached detail opens instantly', async () => {
   assert.equal((await handlers['issue.get']({ workspace: 'ws-acme', key: 'ENG-3', cached: true })).cached, true)
 })
 
+test('an opened issue names the larger one it is part of', async () => {
+  const parent = { key: 'ENG-9', title: 'Larger' }
+  const { handlers } = setup({ waiting: { add: async (list) => ({ ...list, issues: list.issues.map((i) => ({ ...i, parent })) }) } })
+  assert.deepEqual((await handlers['issue.get']({ workspace: 'ws-acme', key: 'ENG-3' })).issue.parent, parent)
+})
+
 test('avatars come back as data URLs', async () => {
   const { handlers } = setup()
   assert.deepEqual(await handlers.avatar({ url: 'https://public.linear.app/pat.png' }), { url: 'https://public.linear.app/pat.png', dataUrl: 'data:image/png;base64,AA==' })
