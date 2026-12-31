@@ -8,6 +8,7 @@
 //                           for each state that is hard to come by }
 
 import { isOpen } from '../src/model.mjs'
+import { openParts } from '../src/waiting.mjs'
 
 const DAY = 86_400_000
 const now = Date.now()
@@ -132,6 +133,8 @@ for (const [key, parent] of Object.entries(PARENTS)) {
   issue(key).parent = { key: parent, title: issue(parent).title }
 }
 
+const partsOf = (issue) => openParts(all(true).filter((i) => PARENTS[i.key] === issue.key), (i) => i.state.type).map(({ key, title }) => ({ key, title }))
+
 function waitingOf(issue) {
   const named = (key) => ({ key, title: all(true).find((i) => i.key === key).title })
   const parent = PARENTS[issue.key]
@@ -218,7 +221,7 @@ export function createFixtureSelector({ config = {} } = {}) {
         issues = pool.filter((i) => i.cycle?.id === CYCLE.id && (ws !== 'all' || withKey.includes(i.workspace.id)))
       }
       else issues = pool.filter((i) => `${i.key} ${i.title}`.toLowerCase().includes(String(q.text).toLowerCase()))
-      if (waiting && q.view === 'mine') issues = issues.map((i) => (isOpen(i) ? { ...i, waiting: waitingOf(i) } : i))
+      if (waiting && q.view === 'mine') issues = issues.map((i) => (isOpen(i) ? { ...i, waiting: waitingOf(i), parts: partsOf(i) } : i))
       return { issues: scoped(issues, ws, q), partial: false, errors: [] }
     },
     async issue(ws, key) {

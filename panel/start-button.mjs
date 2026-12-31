@@ -1,24 +1,30 @@
-// The start button of an issue, or the way into the workspace the issue already has. It is drawn
-// apart from the rest of the issue page, so that a comment being written stays.
+// The start button of an issue, or the way into the workspace the issue already has. An issue with open
+// parts is worked on in those, so it has the way to them instead. It is drawn apart from the rest of the
+// issue page, so that a comment being written stays.
 import { glyph, h, toast } from './dom.mjs'
-import { ICONS } from './glyphs.mjs'
+import { ICONS, statusGlyph } from './glyphs.mjs'
+import { statusProgress } from './linear-data.mjs'
 import { openMenu } from './menu.mjs'
 import { request } from './orca-bridge.mjs'
 
 // Issues whose start has not come back yet.
 const starting = new Set()
 
-export function createStartButton() {
+// `onOpen` gets the part to show.
+export function createStartButton({ onOpen }) {
   const el = h('div')
   let issue = null
+  // The open parts of the issue, or null while they aren't known.
+  let parts = null
   let workspace = null
   let work = null
   // The labels that `work` was asked with. They can decide the project.
   let asked = null
 
   // The issue as the page now knows it, or null when none is open.
-  function show(next, workspaceId) {
+  function show(next, workspaceId, openParts = null) {
     issue = next ?? null
+    parts = openParts
     workspace = workspaceId
     if (issue && asked !== null && asked !== labelsOf(issue)) {
       work = null
@@ -62,6 +68,8 @@ export function createStartButton() {
     } else if (work?.workspaces?.length) {
       const open = work.workspaces.slice(0, 3)
       workRow = h('div', { class: 'work' }, open.map((w) => h('button', { class: 'btn', title: `${w.name} (${w.branch})`, onclick: () => openWork(w.id) }, glyph(ICONS.branch), h('span', { class: 'clip', text: open.length > 1 ? `Open ${w.name}` : 'Open workspace' }))))
+    } else if (!parts || parts.length) {
+      // Nothing to start here, or not known yet.
     } else if (work?.projects?.length) {
       const disabled = Boolean(work.picking)
       const { project, byLabel } = work
@@ -81,7 +89,25 @@ export function createStartButton() {
     } else if (work?.error) {
       workRow = h('div', { class: 'work' }, h('span', { class: 'hint', text: `Can't start work: ${work.error}` }))
     }
-    el.replaceChildren(...(workRow ? [workRow] : []))
+    el.replaceChildren(...[partsRow(), workRow].filter(Boolean))
+  }
+
+  function partsRow() {
+    if (!parts?.length) return null
+    return h(
+      'div',
+      { class: 'work parts' },
+      h('span', { class: 'hint', text: 'Work is in its parts. Start or continue it there:' }),
+      parts.map((part) =>
+        h(
+          'button',
+          { class: 'btn', title: `Open ${part.key} ${part.title}`, onclick: () => onOpen(part) },
+          glyph(part.state ? statusGlyph(part.state.type, part.state.color, statusProgress(part)) : ICONS.parts),
+          h('span', { class: 'num', text: part.key }),
+          h('span', { class: 'clip', text: part.title })
+        )
+      )
+    )
   }
 
   async function openWork(workspaceId) {

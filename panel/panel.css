@@ -148,7 +148,7 @@ button.group-head:hover { background: color-mix(in srgb, var(--fg) 5.5%, var(--b
 .waits svg { color: var(--urgent); }
 .waits .what, .part-of .what { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .waits.canceled .end { margin-left: -4px; }
-.waits.unknown svg { color: var(--subtle); }
+.waits:is(.unknown, .parts) svg { color: var(--subtle); }
 .tag { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; max-width: 140px; }
 .tag span { overflow: hidden; text-overflow: ellipsis; }
 .tag svg { color: var(--subtle); }
@@ -224,6 +224,9 @@ button.prop:hover { background: var(--hover); }
 .work .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work.split { flex-wrap: nowrap; gap: 2px; }
 .work.split .btn:not(:first-child) { flex: none; padding: 0 5px; }
+.work.parts .hint { flex-basis: 100%; }
+.work.parts .btn { flex: 0 1 100%; justify-content: flex-start; }
+.work.parts .num { color: var(--subtle); font-weight: 400; }
 .work .hint { color: var(--subtle); font-size: 11.5px; }
 section.part { margin: 14px 14px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 section.part > h4 { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }

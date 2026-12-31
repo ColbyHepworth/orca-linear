@@ -29,6 +29,7 @@ body.split .row.open { background: var(--selected); }
   :not(.stack) > .row .id { min-width: 58px; }
   :not(.stack) > .row .title { flex: 0 1 auto; min-width: 140px; }
   :not(.stack) > .row .waits { flex: 0 1.6 auto; min-width: 150px; margin-top: 0; overflow: hidden; }
+  :not(.stack) > .row .waits.parts { flex-shrink: 9999; min-width: 280px; }
   :not(.stack) > .row .part-of { flex: 0 9999 auto; min-width: 120px; margin-top: 0; overflow: hidden; }
   :not(.stack) > .row .waits.canceled { min-width: 250px; }
   :not(.stack) > .row .meta { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; max-width: 36%; margin: 0 0 0 auto; overflow: hidden; }

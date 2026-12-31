@@ -200,7 +200,7 @@ test('reads what blocks an issue, my issues without a parent, and one status', a
     'linear list-issues': { issues: [cliRow({ identifier: 'ENG-3' })], meta: {} }
   })
   const backend = createCliBackend({ run })
-  assert.deepEqual(await backend.waitsOf('ws-acme', 'ENG-1'), { blockedBy: [{ key: 'ENG-9', title: 'Title of ENG-9' }], children: [{ key: 'ENG-2', type: 'started' }], more: { relations: false, children: true } })
+  assert.deepEqual(await backend.waitsOf('ws-acme', 'ENG-1'), { blockedBy: [{ key: 'ENG-9', title: 'Title of ENG-9' }], children: [{ key: 'ENG-2', title: 'Made-up issue', type: 'started' }], more: { relations: false, children: true } })
   assert.deepEqual(await backend.topLevel('ws-acme'), ['ENG-3'])
   assert.equal(await backend.typeOf('ws-acme', 'ENG-9'), 'started')
   assert.deepEqual(calls.map((c) => c.args), [

@@ -31,7 +31,7 @@ function linear({ mine, blockers = {}, parents = {}, others = {} }) {
     waitsOf: (ws, key) =>
       answer('waits', key, () => ({
         blockedBy: (blockers[number(key)] ?? []).map(link),
-        children: mine.filter((i) => `ENG-${parents[number(i.key)]}` === key).map((i) => ({ key: i.key, type: i.state.type })),
+        children: mine.filter((i) => `ENG-${parents[number(i.key)]}` === key).map((i) => ({ key: i.key, title: i.title, type: i.state.type })),
         more: {}
       })),
     typeOf: (ws, key) => answer('type', key, () => TYPES[others[number(key)]])
@@ -44,8 +44,9 @@ async function reader(selector, options = {}) {
   const storage = options.storage ?? fakeStorage()
   const waiting = createWaitingReader({ selector, storage, now: () => clock.now, changed: () => told.push(clock.now), ...options })
   const states = async () => Object.fromEntries((await waiting.add({ issues: selector.mine }, { own: true })).issues.map((i) => [i.key, i.waiting]))
+  const parts = async () => Object.fromEntries((await waiting.add({ issues: selector.mine }, { own: true })).issues.map((i) => [i.key, i.parts]))
   const read = () => waiting.onMine(selector.mine, { whole: true })
-  return { waiting, clock, told, storage, states, read }
+  return { waiting, clock, told, storage, states, parts, read }
 }
 const plain = (state) => ({ state, by: [], parent: null })
 
@@ -87,6 +88,51 @@ test('a parent holds its sub-issues back, and is not ready itself while they are
   assert.deepEqual([all['ENG-3'].state, all['ENG-4'].state], ['parent', 'ready'])
   assert.equal(all['ENG-5'].state, 'ready', 'its only sub-issue is done')
   assert.equal(all['ENG-7'].state, 'ready', 'its parent is finished, so what blocked that no longer counts')
+})
+
+test('an issue names its open parts, one in progress first, also when it is started or blocked itself', async () => {
+  const selector = linear({
+    mine: [issue(1, 'In Progress'), issue(2, 'Backlog'), issue(3), issue(4, 'In Progress'), issue(5, 'Done'), issue(6), issue(7, 'Canceled'), issue(8), issue(9), issue(10)],
+    parents: { 2: 1, 3: 1, 4: 1, 5: 1, 7: 6, 9: 8 },
+    blockers: { 8: [10] }
+  })
+  const { read, states, parts } = await reader(selector)
+  assert.equal((await parts())['ENG-1'], undefined, 'not known before it was read')
+  await read()
+  const all = await parts()
+  assert.deepEqual(all['ENG-1'], [link(4), link(3), link(2)])
+  assert.deepEqual(all['ENG-6'], [], 'its only part was canceled')
+  assert.deepEqual(all['ENG-10'], [], 'it has no parts')
+  assert.deepEqual([all['ENG-8'], (await states())['ENG-8']], [[link(9)], { state: 'blocked', by: [link(10)], parent: null }])
+})
+
+test('a part that is done leaves its larger issue without another read, and the panels hear of it', async () => {
+  const selector = linear({ mine: [issue(1, 'In Progress'), issue(2)], parents: { 2: 1 } })
+  const { read, parts, told } = await reader(selector)
+  await read()
+  assert.deepEqual((await parts())['ENG-1'], [link(2)])
+  selector.asked.length = 0
+  told.length = 0
+  selector.mine[1] = issue(2, 'Done')
+  await read()
+  assert.deepEqual((await parts())['ENG-1'], [])
+  assert.deepEqual([selector.asked, told.length], [[], 1])
+})
+
+test('what an older version stored without the titles of parts is read again, and the rest is kept', async () => {
+  const selector = linear({ mine: [issue(1), issue(2), issue(3), issue(4)], parents: { 2: 1 } })
+  const at = { at: 1_000_000, changed: '1', blockedBy: [], more: {} }
+  const facts = {
+    'ws|ENG-1': { ...at, ...link(1), children: [{ key: 'ENG-2', type: 'unstarted' }] },
+    'ws|ENG-2': { ...at, ...link(2), children: [] },
+    'ws|ENG-3': { ...at, ...link(3), children: null, openChildren: true, parent: null },
+    'ws|ENG-4': { ...at, ...link(4), children: null, openChildren: false, parent: null }
+  }
+  const { read, parts } = await reader(selector, { storage: fakeStorage({ waiting: { facts, others: {}, top: {} } }) })
+  assert.deepEqual(await parts(), { 'ENG-1': undefined, 'ENG-2': [], 'ENG-3': undefined, 'ENG-4': [] })
+  await read()
+  assert.deepEqual(selector.asked.filter((a) => a.startsWith('waits')).sort(), ['waits ENG-1', 'waits ENG-3'])
+  assert.deepEqual((await parts())['ENG-1'], [link(2)])
 })
 
 test('what could not be read is never ready', async () => {
@@ -218,15 +264,17 @@ test('keeps what it read, for the next start', async () => {
 
 test('a workspace with an API key is read at once', async () => {
   const selector = linear({ mine: [issue(1), issue(2), issue(3), issue(4)] })
-  const none = { children: null, openChildren: false, parent: null, more: {} }
+  const none = { children: null, openChildren: [], parent: null, more: {} }
   selector.waitsAtOnce = async (ws) => (selector.asked.push(`all ${ws}`), new Map([
     ['ENG-1', { ...none, blockedBy: [{ ...link(50), type: 'started' }] }],
-    ['ENG-2', { ...none, blockedBy: [], openChildren: true }],
+    ['ENG-2', { ...none, blockedBy: [], openChildren: [{ ...link(70), type: 'backlog' }, { ...link(4), type: 'started' }] }],
     ['ENG-3', { ...none, blockedBy: [], parent: { ...link(60), type: 'unstarted', blockedBy: [{ ...link(50), type: 'started' }], more: {} } }]
   ]))
-  const { read, states } = await reader(selector)
+  const { read, states, parts } = await reader(selector)
   await read()
   assert.deepEqual(selector.asked, ['all ws'])
+  // 4 is mine, and the list says that it is in Todo by now. 4 itself wasn't in the answer.
+  assert.deepEqual(await parts(), { 'ENG-1': [], 'ENG-2': [link(4), link(70)], 'ENG-3': [], 'ENG-4': undefined })
   assert.deepEqual(await states(), { 'ENG-1': { state: 'blocked', by: [link(50)], parent: null }, 'ENG-2': plain('parent'), 'ENG-3': { state: 'blocked', by: [link(50)], parent: link(60) }, 'ENG-4': plain('unknown') })
 })
 

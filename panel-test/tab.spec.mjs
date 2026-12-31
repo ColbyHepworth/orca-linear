@@ -124,11 +124,14 @@ test('keeps its own view and filters, apart from the sidebar', async ({ tab }) =
   await expect.poll(() => tab.saved.at(-1)?.['ui:tab']?.view).toBe('mine')
 })
 
-test('nothing in a row overlaps or is cut off, at any width of the tab', async ({ tab }) => {
+const waitsFor = (state) => ({ state, by: [{ key: 'ENG-183', title: 'Choose a new email provider' }], parent: null })
+const PARTS = [{ key: 'ENG-190', title: 'List the folders with their sizes' }, { key: 'ENG-191', title: 'Remember the choice' }]
+const LINES = { waits: { waiting: waitsFor('canceled') }, 'is split': { parts: PARTS }, 'is blocked and split': { waiting: waitsFor('blocked'), parts: PARTS } }
+for (const [what, lines] of Object.entries(LINES)) test(`nothing in the row of an issue that ${what} overlaps or is cut off, at any width of the tab`, async ({ tab }) => {
   const issue = tab.linear.find('ENG-1')
   Object.assign(issue, {
     title: 'Let people choose which folders sync on a metered connection, and remember it for every network',
-    waiting: { state: 'canceled', by: [{ key: 'ENG-183', title: 'Choose a new email provider' }], parent: null },
+    ...lines,
     parent: { key: 'ENG-184', title: 'Show people what the sync queue is doing while they are offline' },
     labels: [{ name: 'Feature', color: '#888888' }, { name: 'Performance', color: '#888888' }],
     project: { ...issue.project, name: 'Onboarding refresh' }
@@ -139,14 +142,12 @@ test('nothing in a row overlaps or is cut off, at any width of the tab', async (
     await tab.page.setViewportSize({ width, height: 420 })
     const problems = await tab.row('ENG-1').evaluate((row) => {
       const edge = row.getBoundingClientRect()
-      const boxes = ['.title', '.waits .end', '.waits', '.meta', '.avatar', '.part-of']
-        .map((name) => ({ name, box: row.querySelector(name)?.getBoundingClientRect() }))
+      const boxes = ['.title', '.waits', '.meta', '.avatar', '.part-of']
+        .flatMap((name) => [...row.querySelectorAll(name), ...(row.querySelector(name) ? [] : [null])].map((el) => ({ name, box: el?.getBoundingClientRect() })))
       const found = boxes.filter(({ box }) => !box || box.right > edge.right + 0.5).map(({ name }) => `${name} is missing or cut off`)
-      const end = boxes[1].box
-      if (end.right > boxes[2].box.right + 0.5) found.push('the blocked line is cut off')
-      const parts = boxes.filter(({ name }) => name !== '.waits .end')
-      for (const [i, a] of parts.entries())
-        for (const b of parts.slice(i + 1))
+      for (const end of row.querySelectorAll('.waits .end')) if (end.getBoundingClientRect().right > end.parentElement.getBoundingClientRect().right + 0.5) found.push(`“${end.textContent}” is cut off`)
+      for (const [i, a] of boxes.entries())
+        for (const b of boxes.slice(i + 1))
           if (a.box && b.box && a.box.left < b.box.right - 0.5 && b.box.left < a.box.right - 0.5 && a.box.top < b.box.bottom - 0.5 && b.box.top < a.box.bottom - 0.5)
             found.push(`${a.name} is over ${b.name}`)
       return found

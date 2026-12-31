@@ -22,6 +22,8 @@ share link: `orca://plugins/bautistapessagno.linear-issues?catalog=community`
   Without an API key, a sub-issue of somebody else's issue is counted as not checked, because Orca
   doesn't say which issue it belongs to.
 - A blocked issue says what blocks it, wherever one of your issues is listed.
+- An issue with open sub-issues says that the work is in its parts, and names one of them, a part in
+  progress first. Its page has a button for each open part in place of the start button.
 - A sub-issue names the issue it is part of, in the list and on its page. Without an API key, that is
   left out where Orca doesn't say it.
 - **Cycle**, **Backlog**, **Created** and **Triage** (when the team has a triage state).

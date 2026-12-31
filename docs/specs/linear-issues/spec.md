@@ -97,6 +97,9 @@ runs `orca worktree create --repo <project> --linear-issue <url> --agent <agent>
 chat after it. Without `--activate`, Orca opens both in the background. A second press during a start
 gets the first one's answer.
 
+An issue with open sub-issues can't be started. Its page has a button for each open one instead, which
+opens the page of that part. A workspace that the larger issue already has can still be opened.
+
 Which Orca project an issue starts in, the first that applies:
 
 1. The project that has the name of one of its labels.

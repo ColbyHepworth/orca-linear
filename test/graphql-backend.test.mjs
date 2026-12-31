@@ -139,7 +139,7 @@ test('reads what blocks every open issue at once', async () => {
     data: {
       issues: {
         nodes: [
-          { identifier: 'ENG-1', inverseRelations: inverse([['blocks', 'ENG-9', 'started'], ['related', 'ENG-8', 'started']]), parent: null, children: { nodes: [{ identifier: 'ENG-2' }] } },
+          { identifier: 'ENG-1', inverseRelations: inverse([['blocks', 'ENG-9', 'started'], ['related', 'ENG-8', 'started']]), parent: null, children: { nodes: [{ identifier: 'ENG-2', title: 'A part', state: { type: 'unstarted' } }] } },
           { identifier: 'ENG-2', inverseRelations: inverse([], true), parent: { identifier: 'ENG-1', title: 'Parent', state: { type: 'unstarted' }, inverseRelations: inverse([['blocks', 'ENG-9', 'started']]) }, children: { nodes: [] } }
         ],
         pageInfo: { hasNextPage: false }
@@ -148,8 +148,10 @@ test('reads what blocks every open issue at once', async () => {
   }))
   const nine = { key: 'ENG-9', title: 'Title of ENG-9', type: 'started' }
   assert.deepEqual([...(await backend.waits('ws-acme'))], [
-    ['ENG-1', { blockedBy: [nine], more: { relations: false }, children: null, openChildren: true, parent: null }],
-    ['ENG-2', { blockedBy: [], more: { relations: true }, children: null, openChildren: false, parent: { key: 'ENG-1', title: 'Parent', type: 'unstarted', blockedBy: [nine], more: { relations: false } } }]
+    ['ENG-1', { blockedBy: [nine], more: { relations: false }, children: null, openChildren: [{ key: 'ENG-2', title: 'A part', type: 'unstarted' }], parent: null }],
+    ['ENG-2', { blockedBy: [], more: { relations: true }, children: null, openChildren: [], parent: { key: 'ENG-1', title: 'Parent', type: 'unstarted', blockedBy: [nine], more: { relations: false } } }]
   ])
   assert.deepEqual(api.requests[0].variables.filter, { assignee: { isMe: { eq: true } }, state: { type: { nin: ['completed', 'canceled', 'duplicate'] } } })
+  assert.deepEqual(api.requests[0].variables.children, { state: { type: { nin: ['completed', 'canceled', 'duplicate'] } } })
+  assert.match(api.requests[0].query, /children\(first: 20, filter: \$children\) \{ nodes \{ identifier title state \{ type \} \} \}/)
 })

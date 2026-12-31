@@ -21,6 +21,19 @@ test('a row says what blocks the issue', async ({ panel }) => {
   await expect(line('LAB-6')).toHaveCount(0)
 })
 
+test('a row says that the work is in its parts, next to what blocks it', async ({ panel }) => {
+  panel.linear.find('ENG-1').parts = by('ENG-23')
+  panel.linear.find('ENG-4').parts = by('ENG-9', 'ENG-21', 'ENG-20')
+  wait(panel, 'ENG-4', 'blocked', { by: by('ENG-23') })
+  panel.linear.find('ENG-2').parts = []
+  await panel.open()
+  const lines = (key) => panel.row(key).locator('.waits')
+  await expect(lines('ENG-1')).toHaveText(['Work is in its parts:ENG-23The work of ENG-23'])
+  await expect(lines('ENG-4')).toHaveText(['Blocked byENG-23The work of ENG-23', 'Work is in its parts:ENG-9The work of ENG-9and 2 more'])
+  await expect(lines('ENG-4').last()).toHaveAttribute('title', 'ENG-9 The work of ENG-9\nENG-21 The work of ENG-21\nENG-20 The work of ENG-20')
+  await expect(lines('ENG-2')).toHaveCount(0)
+})
+
 test('Ready shows only what is known to be ready, and says what it can’t tell', async ({ panel }) => {
   wait(panel, 'ENG-1', 'started')
   wait(panel, 'ENG-2', 'blocked', { by: by('ENG-3') })
