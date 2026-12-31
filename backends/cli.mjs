@@ -204,7 +204,7 @@ export function createCliBackend({ run, now = Date.now }) {
       const { children, relations } = result.meta?.sections ?? {}
       return {
         blockedBy: (result.relations ?? []).filter((r) => r.relationship === 'blockedBy').map((r) => ({ key: r.relatedIssue?.identifier ?? null, title: r.relatedIssue?.title ?? '' })),
-        children: (result.children ?? []).map((c) => ({ key: c.identifier, type: c.state?.type ?? null })),
+        children: (result.children ?? []).map((c) => ({ key: c.identifier, title: c.title ?? '', type: c.state?.type ?? null })),
         more: { relations: more(relations), children: more(children) }
       }
     },

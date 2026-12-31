@@ -1,6 +1,7 @@
 // The page of one issue: its text, its properties, its comments and everything that changes it. It
 // keeps its own data and draws in `el`, wherever a page puts that.
 import { PRIORITIES, dueState, isOpen, stateProgress } from '../src/model.mjs'
+import { openParts } from '../src/waiting.mjs'
 import { glyph, h, toast } from './dom.mjs'
 import { ago, cycleLabel, dueLabel } from './format.mjs'
 import { formattedText } from './formatted-text.mjs'
@@ -24,7 +25,7 @@ const hostOf = (url) => {
 // that `place()` or `drafts()` changed: which issue is open and what is written in its comment.
 export function createIssuePage({ onBack = null, onChange = () => {} } = {}) {
   const el = h('div')
-  const startButton = createStartButton()
+  const startButton = createStartButton({ onOpen: (part) => openRelated(part, current.workspace) })
   let current = null
   // Where the open issue is in Linear, also while it can't be read.
   let address = null
@@ -74,6 +75,17 @@ export function createIssuePage({ onBack = null, onChange = () => {} } = {}) {
     await startButton.find()
   }
 
+  const openRelated = (issue, workspace) => open({ ...issue, workspace: issue.workspace ?? { id: workspace } })
+
+  // The open parts of the issue, or null while they aren't known. Its page has the newest, and the list
+  // may know them before that.
+  function partsOf({ issue, comments, children, more }) {
+    if (!comments) return issue.parts ?? null
+    const parts = openParts(children, (c) => c.state?.type)
+    // Of an issue with very many parts, the page has only the first ones.
+    return parts.length || !more?.children ? parts : (issue.parts ?? [])
+  }
+
   // Reads the open issue again.
   const refresh = () => open({ url: address, ...detail?.issue, key: current.key, workspace: { id: current.workspace } })
 
@@ -120,7 +132,7 @@ export function createIssuePage({ onBack = null, onChange = () => {} } = {}) {
     const { workspace, key } = current
     const d = detail
     const issue = d?.issue
-    startButton.show(issue, workspace)
+    startButton.show(issue, workspace, d && partsOf(d))
     const crumbs = h(
       'div',
       { class: 'crumbs' },
@@ -142,7 +154,7 @@ export function createIssuePage({ onBack = null, onChange = () => {} } = {}) {
     const props = h(
       'dl',
       { class: 'props' },
-      issue.parent ? [h('dt', { text: 'Part of' }), h('dd', {}, h('button', { class: 'prop', title: `Open ${issue.parent.key} ${issue.parent.title}`, onclick: () => open({ ...issue.parent, workspace: { id: workspace } }) }, glyph(ICONS.partOf), h('span', { class: 'num', text: issue.parent.key }), h('span', { text: issue.parent.title })))] : null,
+      issue.parent ? [h('dt', { text: 'Part of' }), h('dd', {}, h('button', { class: 'prop', title: `Open ${issue.parent.key} ${issue.parent.title}`, onclick: () => openRelated(issue.parent, workspace) }, glyph(ICONS.partOf), h('span', { class: 'num', text: issue.parent.key }), h('span', { text: issue.parent.title })))] : null,
       h('dt', { text: 'Status' }),
       h('dd', {}, h('button', { class: 'prop', id: 'p-status', title: 'Change status (S)', onclick: (e) => statusMenu(e.currentTarget) }, glyph(statusGlyph(issue.state?.type, issue.state?.color, progress)), h('span', { text: issue.state?.name ?? '—' }))),
       h('dt', { text: 'Priority' }),
@@ -192,7 +204,7 @@ export function createIssuePage({ onBack = null, onChange = () => {} } = {}) {
     const full = target.state ? target : null
     return h(
       'button',
-      { class: 'mini', onclick: () => open({ ...target, workspace: target.workspace ?? { id: workspace } }) },
+      { class: 'mini', onclick: () => openRelated(target, workspace) },
       full ? glyph(statusGlyph(full.state.type, full.state.color, statusProgress(full))) : glyph(ICONS.link),
       h('span', { class: 'id', text: target.key }),
       h('span', { class: 'title', text: target.title }),

@@ -103,6 +103,73 @@ test('an issue that has a workspace opens it', async ({ panel }) => {
   await expect(panel.button('Start in')).toHaveCount(0)
 })
 
+// Gives an issue parts, by key. ENG-23 is in progress, ENG-9 is in Todo, ENG-20 in Backlog and ENG-7 done.
+const split = (panel, key, ...children) => (panel.linear.details[key] = { children })
+const parts = (panel) => panel.main.locator('.work.parts .btn')
+
+test('an issue with open parts leads to them and can’t be started, whatever its status', async ({ panel }) => {
+  split(panel, 'ENG-2', 'ENG-20', 'ENG-7', 'ENG-9', 'ENG-23')
+  split(panel, 'ENG-4', 'ENG-9')
+  await panel.open()
+  await panel.openIssue('ENG-2')
+  await expect(panel.main).toContainText('Work is in its parts. Start or continue it there:')
+  await expect(parts(panel)).toHaveText(['ENG-23Sync in the background', 'ENG-9Keep the order of the queue', 'ENG-20Send dunning emails'])
+  await panel.answered('work.find')
+  await expect(panel.button('Start in')).toHaveCount(0)
+  await panel.back.click()
+  await panel.openIssue('ENG-4')
+  await panel.answered('work.find', (input) => input.key === 'ENG-4')
+  await expect(panel.button('Start in')).toHaveCount(0)
+
+  // The part itself starts as any issue does.
+  await parts(panel).click()
+  await expect(panel.title).toHaveText('Keep the order of the queue')
+  await panel.button('Start in Engineering').click()
+  await expect(panel.toast).toHaveText('Started ENG-9 in Engineering')
+})
+
+test('an issue whose parts are all closed starts as any other', async ({ panel }) => {
+  split(panel, 'ENG-2', 'ENG-7', 'DES-8')
+  await panel.open()
+  await panel.openIssue('ENG-2')
+  await expect(panel.button('Start in Engineering')).toBeEnabled()
+  await expect(parts(panel)).toHaveCount(0)
+})
+
+test('a workspace that a split issue already has can still be opened', async ({ panel }) => {
+  split(panel, 'ENG-2', 'ENG-9')
+  panel.orca.worktrees = [{ id: 'wt-1', displayName: 'Show a conflict banner', branch: 'refs/heads/feat/banner' }]
+  await panel.open()
+  await panel.openIssue('ENG-2')
+  await panel.button('Open workspace').click()
+  await expect.poll(() => panel.workspacesOpened).toEqual(['wt-1'])
+  await expect(parts(panel)).toHaveCount(1)
+  await expect(panel.button('Start in')).toHaveCount(0)
+})
+
+test('the page shows the parts that the list knows, then those that Linear has now', async ({ panel }) => {
+  panel.linear.find('ENG-2').parts = [{ key: 'ENG-9', title: 'Keep the order of the queue' }]
+  split(panel, 'ENG-2', 'ENG-7')
+  const release = panel.hold('issue.get')
+  await panel.open()
+  await panel.row('ENG-2').click()
+  await expect(parts(panel)).toHaveText(['ENG-9Keep the order of the queue'])
+  release()
+  await expect(panel.button('Start in Engineering')).toBeVisible()
+  await expect(parts(panel)).toHaveCount(0)
+})
+
+test('when Linear sends only some of very many parts, the open ones that the list knows count', async ({ panel }) => {
+  panel.linear.find('ENG-2').parts = [{ key: 'ENG-9', title: 'Keep the order of the queue' }]
+  split(panel, 'ENG-2', 'ENG-7')
+  panel.answer('issue.get', async (_, next) => ({ ...(await next()), more: { children: true } }))
+  await panel.open()
+  await panel.openIssue('ENG-2')
+  await panel.answered('work.find')
+  await expect(parts(panel)).toHaveText(['ENG-9Keep the order of the queue'])
+  await expect(panel.button('Start in')).toHaveCount(0)
+})
+
 test('where another issue is worked on never shows on the open one', async ({ panel }) => {
   panel.orca.worktrees = [{ id: 'wt-1', displayName: 'Retry queued writes', branch: 'refs/heads/fix/retry' }]
   const release = panel.hold('work.find', (input) => input.key === 'ENG-1')

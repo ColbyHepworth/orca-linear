@@ -228,7 +228,7 @@ export function createApiBackend({ keys, gql, now = Date.now, completedDays = ()
       }
     },
 
-    // What blocks each of my open issues, by key, with the status of every blocker and the parent.
+    // What blocks each of my open issues, by key, with the status of every blocker, the parent and the open sub-issues.
     async waits(ws) {
       const blockers = 'inverseRelations(first: 20) { nodes { type issue { identifier title state { type } } } pageInfo { hasNextPage } }'
       const { nodes, partial } = await pages(
@@ -236,7 +236,7 @@ export function createApiBackend({ keys, gql, now = Date.now, completedDays = ()
         `query($filter: IssueFilter, $children: IssueFilter, $after: String) { issues(filter: $filter, first: ${WAITS_PAGE}, after: $after) { nodes {
           identifier ${blockers}
           parent { identifier title state { type } ${blockers} }
-          children(first: 1, filter: $children) { nodes { identifier } }
+          children(first: 20, filter: $children) { nodes { identifier title state { type } } }
         } pageInfo { hasNextPage endCursor } } }`,
         { filter: { assignee: { isMe: { eq: true } }, state: { type: { nin: DONE_TYPES } } }, children: { state: { type: { nin: DONE_TYPES } } } },
         (data) => data.issues,
@@ -248,7 +248,7 @@ export function createApiBackend({ keys, gql, now = Date.now, completedDays = ()
         more: { relations: Boolean(node.inverseRelations?.pageInfo?.hasNextPage) }
       })
       return new Map(
-        nodes.map((n) => [n.identifier, { ...facts(n), children: null, openChildren: Boolean(n.children?.nodes?.length), parent: n.parent ? { key: n.parent.identifier, title: n.parent.title ?? '', type: n.parent.state?.type ?? null, ...facts(n.parent) } : null }])
+        nodes.map((n) => [n.identifier, { ...facts(n), children: null, openChildren: (n.children?.nodes ?? []).map((c) => ({ key: c.identifier, title: c.title ?? '', type: c.state?.type ?? null })), parent: n.parent ? { key: n.parent.identifier, title: n.parent.title ?? '', type: n.parent.state?.type ?? null, ...facts(n.parent) } : null }])
       )
     },
 

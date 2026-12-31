@@ -1,17 +1,18 @@
 // Reads what blocks each of my open issues, and keeps it apart from the lists. A list gets it added
-// as `issue.waiting` when a panel asks for it, and `issue.parent` where the list doesn't have it.
+// as `issue.waiting` when a panel asks for it, with its open sub-issues as `issue.parts`, and
+// `issue.parent` where the list doesn't have it.
 //
 // Orca's connection tells the blockers and the sub-issues of one issue at a time. It names neither an
 // issue's parent nor a blocker's status, so a parent is known from its own sub-issues and a status from
 // my list, or from one more read. With an API key a workspace is read at once, with all of it included.
 //
-//   fact   { at, changed, key, title, blockedBy: [{ key, title, type? }], children: [{ key, type }] | null,
-//            openChildren?, parent?: { key, title, type, blockedBy, more } | null, more, failed? }
+//   fact   { at, changed, key, title, blockedBy: [{ key, title, type? }], children: [{ key, title, type }] | null,
+//            openChildren?: [{ key, title, type }], parent?: { key, title, type, blockedBy, more } | null, more, failed? }
 //
 // One round runs at a time. It reads issues that are new, changed or read more than MAX_AGE_MS ago, and
 // stops when Linear's limit is reached. `changed` in a round posts at most once a second.
 import { DONE_TYPES, isOpen } from './model.mjs'
-import { waitingOf } from './waiting.mjs'
+import { openParts, waitingOf } from './waiting.mjs'
 
 const KEY = 'waiting'
 const MAX_AGE_MS = 15 * 60_000
@@ -28,6 +29,9 @@ export const onHoldNames = (text) =>
     .map((name) => name.trim().toLowerCase())
     .filter(Boolean)
 
+// What was stored before sub-issues had their titles. It is read again.
+const isOld = (fact) => fact.openChildren === true || (fact.children ?? []).some((c) => c.title === undefined)
+
 export function createWaitingReader({ storage, selector, setting = async () => undefined, changed = () => {}, log = () => {}, now = Date.now }) {
   // My issues by id, from the newest lists.
   const mine = new Map()
@@ -43,7 +47,10 @@ export function createWaitingReader({ storage, selector, setting = async () => u
   let toldAt = 0
 
   const loaded = Promise.resolve(storage.get(KEY))
-    .then((value) => value?.facts && value.others && value.top && (kept = value))
+    .then((value) => {
+      if (!value?.facts || !value.others || !value.top) return
+      kept = { ...value, facts: Object.fromEntries(Object.entries(value.facts).filter(([, fact]) => !isOld(fact))) }
+    })
     .catch(() => {})
 
   const typeOf = (workspace, link) => mine.get(idOf(workspace, link.key))?.state?.type ?? link.type ?? kept.others[idOf(workspace, link.key)]?.type ?? null
@@ -66,12 +73,19 @@ export function createWaitingReader({ storage, selector, setting = async () => u
     return parents
   }
 
+  // The open sub-issues of an issue, or undefined when they aren't known.
+  function partsOf(issue) {
+    const fact = kept.facts[idOfIssue(issue)]
+    if (!fact || fact.failed) return undefined
+    return openParts(fact.openChildren || fact.children || [], (c) => typeOf(issue.workspace?.id, c)).map(({ key, title }) => ({ key, title }))
+  }
+
   function waiting(issue, parents) {
     const workspace = issue.workspace?.id
     const fact = kept.facts[idOfIssue(issue)]
     return waitingOf(issue, {
       fact,
-      openChildren: fact?.openChildren ?? (fact?.children ?? []).some((c) => !DONE_TYPES.includes(typeOf(workspace, c))),
+      openChildren: Boolean(partsOf(issue)?.length),
       parent: parentOf(issue, parents),
       typeOf: (link) => typeOf(workspace, link),
       onHold,
@@ -92,7 +106,7 @@ export function createWaitingReader({ storage, selector, setting = async () => u
     if (!force && now() - toldAt < TELL_MS) return
     toldAt = now()
     const parents = parentsByChild()
-    const all = JSON.stringify([...mine.values()].map((i) => [idOfIssue(i), isOpen(i) && waiting(i, parents), withParent(i, parents).parent]))
+    const all = JSON.stringify([...mine.values()].map((i) => [idOfIssue(i), isOpen(i) && [waiting(i, parents), partsOf(i)], withParent(i, parents).parent]))
     if (all === told) return
     told = all
     changed()
@@ -266,11 +280,11 @@ export function createWaitingReader({ storage, selector, setting = async () => u
       for (const other of Object.values(kept.others)) other.at = 0
     },
 
-    // The list with each issue's parent, and what each of my open issues waits for. `own` says that all of its issues are mine.
+    // The list with each issue's parent, and what each of my open issues waits for and its open parts. `own` says that all of its issues are mine.
     async add(list, { own = false } = {}) {
       await loaded
       const parents = parentsByChild()
-      return { ...list, issues: list.issues.map((i) => withParent(i, parents)).map((i) => (isOpen(i) && (own || mine.has(idOfIssue(i))) ? { ...i, waiting: waiting(i, parents) } : i)) }
+      return { ...list, issues: list.issues.map((i) => withParent(i, parents)).map((i) => (isOpen(i) && (own || mine.has(idOfIssue(i))) ? { ...i, waiting: waiting(i, parents), parts: partsOf(i) } : i)) }
     }
   }
 }

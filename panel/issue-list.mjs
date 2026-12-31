@@ -1,7 +1,7 @@
 // The list of issues: its views, filters and search, and the row that is selected. It keeps its own
 // data and draws in `el`, wherever a page puts that. `controls` are the pieces that go around it.
 import { DONE_TYPES, dueState, groupIssues, isOpen, matchesText } from '../src/model.mjs'
-import { waitingLine } from '../src/waiting.mjs'
+import { partsLine, waitingLine } from '../src/waiting.mjs'
 import { glyph, h, toast } from './dom.mjs'
 import { cycleLabel, dueLabel, hue } from './format.mjs'
 import { ICONS, color, priorityGlyph, statusGlyph } from './glyphs.mjs'
@@ -436,18 +436,26 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {}, onScr
     return h('span', { class: 'part-of', title: `Part of ${parent.key} ${parent.title}` }, glyph(ICONS.partOf), h('span', { text: 'Part of' }), h('span', { class: 'num', text: parent.key }), h('span', { class: 'what', text: parent.title }))
   }
 
-  function waitsRow({ waiting }) {
-    const line = waitingLine(waiting)
-    if (!line) return null
-    const parent = waiting.parent ? `Its parent, ${waiting.parent.key} ${waiting.parent.title}, waits for:\n` : ''
+  // A line about other issues. Pointing at it names all of them.
+  function aboutOthers(line, icon, others, before = '') {
     return h(
       'span',
-      { class: `waits ${line.kind}`, title: parent + waiting.by.map((b) => `${b.key} ${b.title}`).join('\n') },
-      glyph(ICONS.blocked),
+      { class: `waits ${line.kind}`, title: before + others.map((o) => `${o.key} ${o.title}`).join('\n') },
+      glyph(icon),
       h('span', { text: line.lead }),
       line.first ? [h('span', { class: 'num', text: line.first.key }), h('span', { class: 'what', text: line.first.title })] : null,
       line.end ? h('span', { class: 'end', text: line.end }) : null
     )
+  }
+
+  function waitsRow({ waiting }) {
+    const line = waitingLine(waiting)
+    return line && aboutOthers(line, ICONS.blocked, waiting.by, waiting.parent ? `Its parent, ${waiting.parent.key} ${waiting.parent.title}, waits for:\n` : '')
+  }
+
+  function partsRow({ parts }) {
+    const line = partsLine(parts)
+    return line && aboutOthers(line, ICONS.parts, parts)
   }
 
   // The issue that is open beside the list.
@@ -488,6 +496,7 @@ export function createIssueList({ onOpen, onSettings, onChange = () => {}, onScr
       here ? glyph(ICONS.branch, 'here-mark') : avatar(issue.assignee),
       partOfRow(issue),
       waitsRow(issue),
+      partsRow(issue),
       meta.length ? h('span', { class: 'meta' }, meta) : null
     )
   }

@@ -66,7 +66,7 @@ export function madeUpLinear() {
         { id: 'c2', body: 'I will cap the wait.', createdAt: '2026-03-10T09:00:00Z', parentId: 'c1', user: PAT },
         { id: 'c3', body: 'Ready for review.', createdAt: '2026-03-10T11:30:00Z', parentId: null, user: PAT }
       ],
-      children: ['ENG-7', 'ENG-9'],
+      children: ['ENG-7', 'DES-8'],
       relations: [{ id: 'r1', kind: 'blocks', issue: { id: 'issue-ENG-23', key: 'ENG-23', title: 'Sync in the background', url: 'https://linear.app/acme/issue/eng-23' } }],
       attachments: [{ id: 'a1', title: 'Retry with backoff #12', subtitle: 'Open', url: 'https://code.example/pull/12', source: 'code', createdAt: NOW }]
     },
